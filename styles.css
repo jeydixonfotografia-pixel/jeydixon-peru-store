@@ -1,0 +1,179 @@
+/* Estilos Oficiales - Jeydixon Perú Store (Zapatos, Ropa & Perfumes) */
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Inter:wght@300;400;500;600;700&display=swap');
+
+:root {
+  --jeydixon-black: #111111;
+  --jeydixon-gray-light: #f5f5f5;
+  --jeydixon-gray-border: #e5e5e5;
+  --jeydixon-gray-text: #707072;
+}
+
+body {
+  font-family: var(--font-body, 'Inter', sans-serif);
+  color: var(--jeydixon-black);
+  background-color: #ffffff;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+h1, h2, h3, h4, h5, h6, .font-heading {
+  font-family: var(--font-heading, 'Outfit', sans-serif);
+  letter-spacing: -0.03em;
+}
+
+/* Jeydixon typography weights & styles */
+.jeydixon-heavy {
+  font-family: var(--font-heading, 'Outfit', sans-serif);
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: -0.04em;
+  line-height: 0.92;
+}
+
+.jeydixon-subhead {
+  font-family: var(--font-heading, 'Outfit', sans-serif);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+}
+
+/* Scrollbar invisible para carruseles horizontales */
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Transiciones fluidas */
+.transition-smooth {
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Zoom fotográfico en tarjetas de producto */
+.product-card-img-wrapper {
+  overflow: hidden;
+  background-color: #f6f6f6;
+}
+
+.product-card-img-wrapper img {
+  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
+}
+
+.product-card:hover .product-card-img-wrapper img.primary-img {
+  transform: scale(1.06);
+}
+
+/* Intercambio de imagen alternativa en hover */
+.product-card .hover-img {
+  opacity: 0;
+}
+.product-card:hover .hover-img {
+  opacity: 1;
+}
+.product-card:hover .primary-img {
+  opacity: 0;
+}
+
+/* Botones Píldora característicos de Jeydixon */
+.btn-jeydixon-black {
+  background-color: #111111;
+  color: #ffffff;
+  font-weight: 700;
+  border-radius: 9999px;
+  padding: 0.75rem 1.6rem;
+  transition: background-color 0.2s ease, transform 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn-jeydixon-black:hover {
+  background-color: #333333;
+}
+.btn-jeydixon-black:active {
+  transform: scale(0.97);
+}
+
+.btn-jeydixon-outline {
+  border: 1.5px solid #111111;
+  color: #111111;
+  font-weight: 700;
+  border-radius: 9999px;
+  padding: 0.75rem 1.6rem;
+  transition: all 0.2s ease, transform 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+}
+.btn-jeydixon-outline:hover {
+  background-color: #111111;
+  color: #ffffff;
+}
+.btn-jeydixon-outline:active {
+  transform: scale(0.97);
+}
+
+.btn-jeydixon-white {
+  background-color: #ffffff;
+  color: #111111;
+  font-weight: 700;
+  border-radius: 9999px;
+  padding: 0.75rem 1.6rem;
+  transition: background-color 0.2s ease, transform 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn-jeydixon-white:hover {
+  background-color: #e5e5e5;
+}
+.btn-jeydixon-white:active {
+  transform: scale(0.97);
+}
+
+/* Animación del Ticker de promociones */
+@keyframes fadeInSlide {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.ticker-anim {
+  animation: fadeInSlide 0.4s ease-out;
+}
+
+/* Efecto de categoría rápida */
+.quick-cat-card:hover img {
+  transform: scale(1.08);
+}
+
+/* Alertas Toast */
+@keyframes slideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(50px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.toast-slide {
+  animation: slideInRight 0.3s ease forwards;
+}
+
+/* Select de ordenamiento estilizado */
+.custom-select {
+  appearance: none;
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 1em;
+}

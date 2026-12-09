@@ -1,0 +1,378 @@
+// Catálogo de Productos Oficial - Jeydixon Perú Store (Zapatos, Ropa & Perfumes)
+const PRODUCTS = [
+  // ==========================================
+  // 1. ZAPATOS / CALZADO
+  // ==========================================
+  {
+    id: "shoe-001",
+    name: "Air Jordan 4 Retro 'Onyx & Gold'",
+    brand: "Jordan",
+    category: "Zapatos",
+    categorySlug: "zapatos",
+    subCategory: "Zapatillas Lifestyle & Colección",
+    gender: "Unisex / Hombre",
+    subtitle: "Zapatilla Urbana de Alta Gama con Detalles Metálicos",
+    badge: "Lanzamiento Exclusivo",
+    badgeColor: "bg-black text-white",
+    price: 1029.90,
+    originalPrice: 1199.00,
+    rating: 4.9,
+    reviewsCount: 412,
+    sizes: ["US 7.5 (39)", "US 8 (40)", "US 8.5 (41)", "US 9 (42)", "US 9.5 (42.5)", "US 10 (43)", "US 11 (44)"],
+    colors: [
+      { name: "Negro Obsidiana / Oro", hex: "#1a1a1a" },
+      { name: "Blanco Cumbre / Gris", hex: "#e5e5e5" }
+    ],
+    image: "https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=800&q=80",
+    hoverImage: "https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?auto=format&fit=crop&w=800&q=80",
+    description: "Una leyenda del baloncesto y el streetwear mundial. La Air Jordan 4 Retro fusiona cuero genuino flor premium con rejillas laterales de malla transpirable, soporte de talón moldeado y amortiguación visible Air-Sole para máxima comodidad en cada paso.",
+    highlights: ["Unidad Air-Sole visible en talón y antepié", "Cuero genuino premium de alta durabilidad", "Soporte de tobillo estructurado", "Suela de caucho con patrón espiga de tracción superior"]
+  },
+  {
+    id: "shoe-002",
+    name: "Jeydixon Air Force 1 '07 LV8",
+    brand: "Jeydixon Sportswear",
+    category: "Zapatos",
+    categorySlug: "zapatos",
+    subCategory: "Zapatillas Clásicas",
+    gender: "Hombre / Mujer",
+    subtitle: "El Ícono del Básquetbol de los 80 Redefinido",
+    badge: "Bestseller",
+    badgeColor: "bg-neutral-900 text-white",
+    price: 549.90,
+    originalPrice: 599.90,
+    rating: 4.9,
+    reviewsCount: 890,
+    sizes: ["US 6 (37.5)", "US 7 (38.5)", "US 8 (40)", "US 8.5 (41)", "US 9 (42)", "US 10 (43)"],
+    colors: [
+      { name: "Blanco Triple", hex: "#ffffff" },
+      { name: "Negro Triple", hex: "#111111" }
+    ],
+    image: "https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?auto=format&fit=crop&w=800&q=80",
+    hoverImage: "https://images.unsplash.com/photo-1600185365926-3a2ce3cdb9eb?auto=format&fit=crop&w=800&q=80",
+    description: "La chispa de la gloria sigue viva en el calzado de baloncesto original. Confeccionada con revestimientos cosidos duraderos, acabados impecables y la tecnología de amortiguación Jeydixon Air encapsulada que marcó la historia urbana.",
+    highlights: ["Amortiguación Jeydixon Air diseñada para el juego", "Cuero suave de fácil limpieza", "Zona del tobillo acolchada de perfil bajo", "Perforaciones en la puntera para flujo de aire"]
+  },
+  {
+    id: "shoe-003",
+    name: "Jeydixon Pegasus Plus 2 Turbo",
+    brand: "Jeydixon Running",
+    category: "Zapatos",
+    categorySlug: "zapatos",
+    subCategory: "Zapatillas de Running",
+    gender: "Unisex",
+    subtitle: "Espuma ZoomX Ultrarreactiva de Máxima Propulsión",
+    badge: "Innovación 2026",
+    badgeColor: "bg-[#0d5c3a] text-white",
+    price: 759.90,
+    originalPrice: 849.00,
+    rating: 4.8,
+    reviewsCount: 310,
+    sizes: ["US 7 (38.5)", "US 8 (40)", "US 8.5 (41)", "US 9 (42)", "US 9.5 (42.5)", "US 10 (43)", "US 11 (44)"],
+    colors: [
+      { name: "Volt / Negro / Platino", hex: "#22c55e" },
+      { name: "Azul Racer / Blanco", hex: "#1d4ed8" }
+    ],
+    image: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=800&q=80",
+    hoverImage: "https://images.unsplash.com/photo-1608231387042-66d1773070a5?auto=format&fit=crop&w=800&q=80",
+    description: "Diseñada para corredores de asfalto y maratón. Integra la espuma Jeydixon ZoomX más ligera y reactiva en toda la mediasuela para brindar un retorno de energía sin precedentes y una transición fluida talón-punta.",
+    highlights: ["Espuma Jeydixon ZoomX de máxima respuesta", "Parte superior de Flyknit ultratranspirable", "Banda elástica en el mediopié para ajuste seguro", "Suela tipo gofre de alto agarre"]
+  },
+  {
+    id: "shoe-004",
+    name: "Jeydixon Dunk Low Retro 'Obsidian Grey'",
+    brand: "Jeydixon Sportswear",
+    category: "Zapatos",
+    categorySlug: "zapatos",
+    subCategory: "Zapatillas de Colección",
+    gender: "Unisex",
+    subtitle: "Estilo Clásico de las Canchas Universitarias",
+    badge: "Tendencia",
+    badgeColor: "bg-[#c5a059] text-black",
+    price: 529.90,
+    originalPrice: 580.00,
+    rating: 5.0,
+    reviewsCount: 640,
+    sizes: ["US 6.5 (38)", "US 7.5 (39)", "US 8.5 (41)", "US 9 (42)", "US 10 (43)"],
+    colors: [
+      { name: "Gris Humo / Azul Marino", hex: "#4b5563" },
+      { name: "Blanco / Negro", hex: "#111111" }
+    ],
+    image: "https://images.unsplash.com/photo-1515955656352-a1fa3ffcd111?auto=format&fit=crop&w=800&q=80",
+    hoverImage: "https://images.unsplash.com/photo-1579338559194-a162d19bf842?auto=format&fit=crop&w=800&q=80",
+    description: "Creado para la cancha pero adoptado por la cultura de la calle, el ícono del básquetbol de los 80 regresa con revestimientos de cuero reluciente y los bloques de color universitarios originales.",
+    highlights: ["Parte superior de cuero flor que mejora con el uso", "Mediasuela de espuma que ofrece amortiguación liviana", "Cuello acolchado de perfil bajo elegante", "Suela circular de punto de pivote clásico"]
+  },
+
+  // ==========================================
+  // 2. ROPA / APPAREL
+  // ==========================================
+  {
+    id: "cloth-001",
+    name: "Jeydixon Tech Fleece Windrunner",
+    brand: "Jeydixon Sportswear",
+    category: "Ropa",
+    categorySlug: "ropa",
+    subCategory: "Poleras & Hoodies",
+    gender: "Hombre",
+    subtitle: "Polera con Cierre Completo y Capucha de Ingeniería",
+    badge: "Bestseller",
+    badgeColor: "bg-black text-white",
+    price: 469.90,
+    originalPrice: 529.00,
+    rating: 4.9,
+    reviewsCount: 350,
+    sizes: ["S", "M", "L", "XL", "XXL"],
+    colors: [
+      { name: "Negro Mate / Antracita", hex: "#111111" },
+      { name: "Gris Brezo Claro", hex: "#9ca3af" }
+    ],
+    image: "https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=800&q=80",
+    hoverImage: "https://images.unsplash.com/photo-1578587018452-892bacefd3f2?auto=format&fit=crop&w=800&q=80",
+    description: "Nuestra emblemática tela Tech Fleece de tres capas ofrece una calidez superior sin añadir volumen adicional. Diseño de galón de 26 grados inspirado en la clásica casaca de running Windrunner de 1978.",
+    highlights: ["Tela Tech Fleece suave en ambos lados", "Bolsillo con cierre en la manga para llaves y teléfono", "Capucha de 4 paneles para cobertura aerodinámica", "Cierre bidireccional suave"]
+  },
+  {
+    id: "cloth-002",
+    name: "Jeydixon ACG Storm-FIT Cascade Rain Jacket",
+    brand: "Jeydixon ACG",
+    category: "Ropa",
+    categorySlug: "ropa",
+    subCategory: "Casacas & Cortavientos",
+    gender: "Unisex",
+    subtitle: "Casaca Impermeable y Cortaviento Total para Todo Clima",
+    badge: "ACG Clima Extremo",
+    badgeColor: "bg-[#0d5c3a] text-white",
+    price: 689.90,
+    originalPrice: 799.00,
+    rating: 4.9,
+    reviewsCount: 195,
+    sizes: ["S", "M", "L", "XL"],
+    colors: [
+      { name: "Verde Oliva / Caqui", hex: "#3f4f38" },
+      { name: "Negro Carbón", hex: "#1f2937" }
+    ],
+    image: "https://images.unsplash.com/photo-1544441893-675973e31985?auto=format&fit=crop&w=800&q=80",
+    hoverImage: "https://images.unsplash.com/photo-1548883354-7622d03aca27?auto=format&fit=crop&w=800&q=80",
+    description: "Probada en las condiciones más húmedas de Oregón y los Andes. La tecnología Jeydixon Storm-FIT ADV combina tela impermeable y cortaviento con ingeniería avanzada para mantener la transpirabilidad en tormentas.",
+    highlights: ["Sellado de costuras térmico 100% impermeable", "Capucha ajustable con visera rígida", "Plegable en su propio bolsillo lateral", "Mosquetón ACG militar incluido"]
+  },
+  {
+    id: "cloth-003",
+    name: "Jeydixon Club Fleece Cargo Joggers",
+    brand: "Jeydixon Sportswear",
+    category: "Ropa",
+    categorySlug: "ropa",
+    subCategory: "Pantalones & Joggers",
+    gender: "Hombre",
+    subtitle: "Pantalón Urbano con Bolsillos de Carga y Puños Elásticos",
+    badge: "Lo Nuevo",
+    badgeColor: "bg-neutral-800 text-white",
+    price: 289.90,
+    originalPrice: 329.00,
+    rating: 4.8,
+    reviewsCount: 280,
+    sizes: ["S", "M", "L", "XL"],
+    colors: [
+      { name: "Negro Clásico", hex: "#111111" },
+      { name: "Gris Grafito", hex: "#4b5563" }
+    ],
+    image: "https://images.unsplash.com/photo-1624378439575-d8705ad7ae80?auto=format&fit=crop&w=800&q=80",
+    hoverImage: "https://images.unsplash.com/photo-1552902865-b72c031ac5ea?auto=format&fit=crop&w=800&q=80",
+    description: "Los joggers Jeydixon Club Fleece combinan un look deportivo clásico con la comodidad suave del tejido Fleece cepillado en el interior. Múltiples bolsillos laterales para almacenamiento práctico y estilo utilitario.",
+    highlights: ["Tejido Fleece cepillado de gran suavidad", "Puños acanalados para lucir tus zapatillas", "Pretina elástica con cordón de ajuste regulable", "Bolsillos cargo con broche seguro"]
+  },
+  {
+    id: "cloth-004",
+    name: "Jeydixon Solo Swoosh Heavyweight Tee",
+    brand: "Jeydixon Lab",
+    category: "Ropa",
+    categorySlug: "ropa",
+    subCategory: "Polos & Camisetas",
+    gender: "Unisex",
+    subtitle: "Camiseta de Algodón Pesado de 240g con Ajuste Holgado",
+    badge: "Colección Premium",
+    badgeColor: "bg-[#c5a059] text-black",
+    price: 179.90,
+    originalPrice: 209.00,
+    rating: 4.9,
+    reviewsCount: 420,
+    sizes: ["XS", "S", "M", "L", "XL"],
+    colors: [
+      { name: "Blanco Vela", hex: "#fafafa" },
+      { name: "Negro Profundo", hex: "#111111" }
+    ],
+    image: "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=800&q=80",
+    hoverImage: "https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?auto=format&fit=crop&w=800&q=80",
+    description: "Confeccionada con algodón denso de alta textura para ofrecer un drapeado rígido y una estructura premium. El bordado sobrio del emblema en el pecho izquierdo refleja el minimalismo supremo de la línea Solo Swoosh.",
+    highlights: ["Algodón pesado de 240 g/m² de máxima caída", "Corte holgado que da libertad de movimiento", "Cuello de canalé reforzado indeformable", "Bordado en hilo de alta precisión"]
+  },
+
+  // ==========================================
+  // 3. PERFUMES / FRAGANCIAS
+  // ==========================================
+  {
+    id: "frag-001",
+    name: "Jeydixon Obsidian Black Eau de Parfum",
+    brand: "Jeydixon Fragrances Lab",
+    category: "Perfumes",
+    categorySlug: "perfumes",
+    subCategory: "Fragancias Amaderadas & Cuero",
+    gender: "Para Él / Unisex",
+    subtitle: "Notas de Madera de Oud, Cuero Toscano, Ámbar y Pimienta Negra",
+    badge: "Edición Limitada",
+    badgeColor: "bg-black text-amber-300",
+    price: 289.90,
+    originalPrice: 349.00,
+    rating: 5.0,
+    reviewsCount: 165,
+    sizes: ["50 ml", "100 ml"],
+    colors: [
+      { name: "Frasco Vidrio Ahumado Negro Mate", hex: "#0f0f0f" }
+    ],
+    image: "https://images.unsplash.com/photo-1594035910387-fea47794261f?auto=format&fit=crop&w=800&q=80",
+    hoverImage: "https://images.unsplash.com/photo-1523293182086-7651a899d37f?auto=format&fit=crop&w=800&q=80",
+    description: "Una declaración de poder, carácter y misterio nocturno. Creada por maestros perfumistas para acompañar a quienes dominan cada escenario. Apertura picante de pimienta rosa, corazón de cuero y fondo profundo de madera de sándalo y pachulí.",
+    highlights: ["Concentración Eau de Parfum (18% aceites esenciales)", "Fijación prolongada superior a 12 horas", "Vaporizador de microdifusión de precisión", "Frasco de cristal pesado con tapa magnética"]
+  },
+  {
+    id: "frag-002",
+    name: "Jeydixon Solar Pulse Eau de Parfum",
+    brand: "Jeydixon Fragrances Lab",
+    category: "Perfumes",
+    categorySlug: "perfumes",
+    subCategory: "Fragancias Cítricas & Frescas",
+    gender: "Unisex / Para Ella",
+    subtitle: "Acorde de Bergamota Italiana, Yuzu Japonesa, Vetiver y Sal Marina",
+    badge: "Bestseller",
+    badgeColor: "bg-[#c5a059] text-black",
+    price: 269.90,
+    originalPrice: 319.00,
+    rating: 4.9,
+    reviewsCount: 220,
+    sizes: ["50 ml", "100 ml"],
+    colors: [
+      { name: "Frasco Cristal Dorado Traslúcido", hex: "#d4af37" }
+    ],
+    image: "https://images.unsplash.com/photo-1547887537-6158d64c35b3?auto=format&fit=crop&w=800&q=80",
+    hoverImage: "https://images.unsplash.com/photo-1616949755610-8c9bbc08f138?auto=format&fit=crop&w=800&q=80",
+    description: "La chispa de energía pura que enciende tu día. Una explosión electrizante de cítricos mediterráneos combinados con flores blancas y un lecho de almizcle limpio. Perfecto para días intensos de entrenamiento y citas casuales.",
+    highlights: ["Salida chispeante de bergamota de Calabria y neroli", "Sensación energizante inmediata y refrescante", "Sin colorantes sintéticos, aceites nobles", "Presentación premium ideal para regalo"]
+  },
+  {
+    id: "frag-003",
+    name: "Jeydixon Velvet Amber Extrait de Parfum",
+    brand: "Jeydixon Fragrances Lab",
+    category: "Perfumes",
+    categorySlug: "perfumes",
+    subCategory: "Fragancias Orientales & Dulces",
+    gender: "Unisex",
+    subtitle: "Acorde Cálido de Ámbar Gris, Vainilla de Madagascar y Cedro",
+    badge: "Nicho Exclusivo",
+    badgeColor: "bg-[#212121] text-white",
+    price: 349.90,
+    originalPrice: 420.00,
+    rating: 5.0,
+    reviewsCount: 140,
+    sizes: ["50 ml"],
+    colors: [
+      { name: "Frasco Ámbar Joya", hex: "#78350f" }
+    ],
+    image: "https://images.unsplash.com/photo-1592945403244-b3fbafd7f539?auto=format&fit=crop&w=800&q=80",
+    hoverImage: "https://images.unsplash.com/photo-1588405748880-12d1d2a59f75?auto=format&fit=crop&w=800&q=80",
+    description: "Pura sofisticación olfativa. La concentración Extrait de Parfum (25%) envuelve la piel con una estela sedosa y magnética. Notas tostadas de haba tonka, resinas orientales y cedro atlas que evolucionan a lo largo de 16 horas.",
+    highlights: ["Máxima concentración Extrait de Parfum", "Estela envolvente y cálida de gran proyección", "Ingredientes de perfumería nicho de Grasse, Francia", "Caja rígida de colección con grabado dorado"]
+  },
+  {
+    id: "frag-004",
+    name: "Jeydixon Pure Sport Aqua Cologne",
+    brand: "Jeydixon Fragrances Lab",
+    category: "Perfumes",
+    categorySlug: "perfumes",
+    subCategory: "Fragancias Deportivas Acuáticas",
+    gender: "Para Él / Deportivo",
+    subtitle: "Acorde Marino, Enebro Silvestre, Menta Glacial y Musgo de Roble",
+    badge: "Recién Llegado",
+    badgeColor: "bg-[#0288d1] text-white",
+    price: 219.90,
+    originalPrice: 259.00,
+    rating: 4.8,
+    reviewsCount: 185,
+    sizes: ["100 ml"],
+    colors: [
+      { name: "Frasco Azul Glaciar", hex: "#0284c7" }
+    ],
+    image: "https://images.unsplash.com/photo-1523293182086-7651a899d37f?auto=format&fit=crop&w=800&q=80",
+    hoverImage: "https://images.unsplash.com/photo-1594035910387-fea47794261f?auto=format&fit=crop&w=800&q=80",
+    description: "Diseñado para la post-rutina de entrenamiento de alto rendimiento. Un golpe de aire marino glacial que reconforta los sentidos y prolonga la sensación de ducha fresca durante todo el día, incluso en el verano de Lima.",
+    highlights: ["Frescura acuática revitalizante instantánea", "Menta piperita y acorde marino de alta duración", "Fórmula hipoalergénica sin irritaciones", "Frasco ergonómico antiderrapante"]
+  }
+];
+
+// Categorías de Compra Rápida (Quick Category Navigation)
+const QUICK_CATEGORIES = [
+  {
+    id: "cat-1",
+    name: "Zapatillas Retro",
+    slug: "zapatos",
+    count: "Jordan & Dunk",
+    image: "https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=300&q=80"
+  },
+  {
+    id: "cat-2",
+    name: "Running & Training",
+    slug: "zapatos",
+    count: "Pegasus & ZoomX",
+    image: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=300&q=80"
+  },
+  {
+    id: "cat-3",
+    name: "Tech Fleece",
+    slug: "ropa",
+    count: "Poleras & Hoodies",
+    image: "https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=300&q=80"
+  },
+  {
+    id: "cat-4",
+    name: "Casacas & Windrunner",
+    slug: "ropa",
+    count: "Storm-FIT & ACG",
+    image: "https://images.unsplash.com/photo-1544441893-675973e31985?auto=format&fit=crop&w=300&q=80"
+  },
+  {
+    id: "cat-5",
+    name: "Joggers & Cargo",
+    slug: "ropa",
+    count: "Pantalones Urbanos",
+    image: "https://images.unsplash.com/photo-1624378439575-d8705ad7ae80?auto=format&fit=crop&w=300&q=80"
+  },
+  {
+    id: "cat-6",
+    name: "Perfumes Amaderados",
+    slug: "perfumes",
+    count: "Oud & Cuero",
+    image: "https://images.unsplash.com/photo-1594035910387-fea47794261f?auto=format&fit=crop&w=300&q=80"
+  },
+  {
+    id: "cat-7",
+    name: "Perfumes Cítricos & Fresh",
+    slug: "perfumes",
+    count: "Bergamota & Solar",
+    image: "https://images.unsplash.com/photo-1547887537-6158d64c35b3?auto=format&fit=crop&w=300&q=80"
+  },
+  {
+    id: "cat-8",
+    name: "Air Force 1 Classics",
+    slug: "zapatos",
+    count: "El Ícono Blanco",
+    image: "https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?auto=format&fit=crop&w=300&q=80"
+  }
+];
+
+// Anuncios Oficiales Jeydixon Perú
+const ANNOUNCEMENTS = [
+  "¡Hazte miembro y obtén 15% OFF con el cupón BIENVENIDO15!",
+  "Obtén S/100 OFF en compras desde S/500 usando el código JEYDIXON100",
+  "Disfruta de envío GRATIS hasta el 31 de octubre, exclusivo para miembros.",
+  "Nuevo Drop Exclusivo: Calzado Retro, Tech Fleece y Perfumes Jeydixon Lab ya en Lima"
+];
