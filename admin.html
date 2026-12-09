@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panel Administrador | Jeydixon Perú Oficial</title>
+  <meta name="robots" content="noindex, nofollow" />
+
+  <!-- Tailwind CSS CDN (v3.4) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Outfit & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Estilos Personalizados Jeydixon Oficial -->
+  <link rel="stylesheet" href="styles.css?v=20261209m" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            heading: ['Outfit', 'sans-serif'],
+            body: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            jeydixonBlack: '#111111',
+            jeydixonGrayLight: '#f5f5f5',
+            jeydixonGrayText: '#707072',
+            jeydixonAmber: '#c5a059',
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="bg-neutral-50 text-[#111111] antialiased selection:bg-black selection:text-white min-h-screen flex flex-col">
+
+  <!-- ======================================================== -->
+  <!-- HEADER DEL DASHBOARD ADMINISTRADOR -->
+  <!-- ======================================================== -->
+  <header class="sticky top-0 z-40 bg-[#111111] text-white border-b border-neutral-800 shadow-sm">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <a href="index.html" class="flex items-center gap-2.5 group" aria-label="Volver a Jeydixon Perú">
+          <div class="w-9 h-9 bg-white text-black rounded-lg flex items-center justify-center font-black text-base">
+            <span class="font-heading tracking-tighter">JX</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-heading font-black text-lg sm:text-xl tracking-tighter leading-none text-white uppercase whitespace-nowrap">
+              JEYDIXON ADMIN
+            </span>
+            <span class="text-[9px] font-extrabold tracking-[0.2em] text-[#c5a059] uppercase whitespace-nowrap">PANEL INTEGRADO · PERÚ</span>
+          </div>
+        </a>
+        <span class="hidden md:inline-flex items-center gap-1.5 text-[10px] font-black bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-1 rounded-full uppercase">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+          JWT + RLS Protegido
+        </span>
+      </div>
+
+      <div class="flex items-center gap-2.5 sm:gap-4">
+        <div class="inline-flex items-center bg-neutral-900 border border-neutral-700 rounded-full p-0.5 text-[10px] font-black">
+          <button type="button" data-currency-btn="PEN" onclick="setCurrency('PEN')" class="currency-toggle-btn px-2.5 py-1 rounded-full transition bg-white text-black whitespace-nowrap">S/ PEN</button>
+          <button type="button" data-currency-btn="USD" onclick="setCurrency('USD')" class="currency-toggle-btn px-2.5 py-1 rounded-full transition text-neutral-300 whitespace-nowrap">$ USD</button>
+        </div>
+        <span class="hidden lg:inline-block text-[11px] font-bold text-neutral-300 whitespace-nowrap" data-exchange-rate-label>TC: 1 USD = S/ 3.49</span>
+
+        <a href="index.html" class="inline-flex items-center gap-1.5 bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-bold px-3.5 py-2 rounded-full transition whitespace-nowrap">
+          <i data-lucide="store" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Ver Tienda</span>
+        </a>
+        <a href="account.html" class="inline-flex items-center gap-1.5 bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-bold px-3.5 py-2 rounded-full transition whitespace-nowrap">
+          <i data-lucide="user" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Mi Cuenta</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- ======================================================== -->
+  <!-- CONTENIDO DINÁMICO (BLOQUEADO HASTA AUTENTICAR ADMIN) -->
+  <!-- ======================================================== -->
+  <main class="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-8 py-8 sm:py-10">
+    <div id="admin-dashboard-root">
+      <div class="py-20 text-center text-neutral-500 text-sm">Verificando credenciales de administrador...</div>
+    </div>
+  </main>
+
+  <footer class="bg-[#111111] text-neutral-400 text-[11px] py-5 px-4 sm:px-8 border-t border-neutral-800">
+    <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
+      <span>© 2026 Jeydixon Perú · Equinox International SAC · Panel Administrativo Seguro</span>
+      <span>Acceso autorizado exclusivamente para el administrador principal</span>
+    </div>
+  </footer>
+
+  <!-- CONTENEDOR FLOTANTE PARA TOASTS -->
+  <div id="toast-container" class="fixed bottom-6 left-6 z-50 flex flex-col items-start pointer-events-none"></div>
+
+  <!-- Scripts -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="products.js?v=20261209m"></script>
+  <script src="app.js?v=20261209m"></script>
+</body>
+</html>

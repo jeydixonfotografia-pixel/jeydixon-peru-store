@@ -19,6 +19,27 @@ document.addEventListener("DOMContentLoaded", () => {
   // ==========================================================
   // ESTADO GLOBAL
   // ==========================================================
+  const DEFAULT_EXCHANGE_RATE = 3.49;
+  const POINTS_PER_USD = 5;
+  const ADMIN_EMAILS = ["jeydixonfotografia@gmail.com"];
+  const ADMIN_WHATSAPP_NUMBER = "51981280225";
+  const BASE_PRODUCTS = PRODUCTS.map(p => ({
+    ...p,
+    sizes: Array.isArray(p.sizes) ? [...p.sizes] : ["Única"],
+    colors: Array.isArray(p.colors) ? p.colors.map(c => ({ ...c })) : [{ name: "Estándar", hex: "#111111" }],
+    highlights: Array.isArray(p.highlights) ? [...p.highlights] : []
+  }));
+  const DEFAULT_PROMOTIONS = [
+    { code: "BIENVENIDO15", promo_type: "coupon", discount_type: "percent", discount_value: 15, min_subtotal_pen: 0, recipient_name: "", note: "15% de descuento de bienvenida", active: true },
+    { code: "JEYDIXON100", promo_type: "coupon", discount_type: "fixed_pen", discount_value: 100, min_subtotal_pen: 500, recipient_name: "", note: "S/ 100 OFF desde S/ 500", active: true },
+    { code: "GLOW100", promo_type: "coupon", discount_type: "fixed_pen", discount_value: 100, min_subtotal_pen: 500, recipient_name: "", note: "S/ 100 OFF desde S/ 500", active: true }
+  ];
+
+  function readSavedExchangeRate() {
+    const raw = parseFloat(localStorage.getItem("jeydixon_exchange_rate") || "");
+    return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_EXCHANGE_RATE;
+  }
+
   const state = {
     cart: JSON.parse(localStorage.getItem("jeydixon_cart") || "[]"),
     wishlist: JSON.parse(localStorage.getItem("jeydixon_wishlist") || "[]"),
@@ -26,6 +47,12 @@ document.addEventListener("DOMContentLoaded", () => {
     user: null,
     profile: null,
     schemaReady: true,
+    storeSettingsReady: true,
+    currency: localStorage.getItem("jeydixon_currency") === "USD" ? "USD" : "PEN",
+    exchangeRate: readSavedExchangeRate(),
+    pointsPerUsd: POINTS_PER_USD,
+    rateUpdatedAt: null,
+    rateUpdatedBy: "",
     activeCategory: "all",
     sortBy: "featured",
     currentAnnouncementIdx: 0,
@@ -38,8 +65,402 @@ document.addEventListener("DOMContentLoaded", () => {
     detailProductId: null,
     detailQty: 1,
     authTab: "login",
-    accountTab: "orders",
-    pendingCheckout: false
+    accountTab: "profile",
+    adminTab: "overview",
+    adminOrders: [],
+    adminProfiles: [],
+    adminOrdersFilter: "ALL",
+    adminDataError: "",
+    adminLoading: false,
+    promotions: [...DEFAULT_PROMOTIONS],
+    storeProductsReady: true,
+    storePromotionsReady: true,
+    showProductForm: false,
+    editingProductId: null,
+    nextRoute: null
+  };
+
+  function escapeHTML(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function isCurrentUserAdmin() {
+    if (!state.user || !state.user.email) return false;
+    const email = state.user.email.toLowerCase();
+    return ADMIN_EMAILS.includes(email);
+  }
+
+  function convertPenAmount(penAmount, currencyOverride = null) {
+    const curr = currencyOverride || state.currency;
+    const num = Number(penAmount) || 0;
+    if (curr === "USD") {
+      return num / (state.exchangeRate || DEFAULT_EXCHANGE_RATE);
+    }
+    return num;
+  }
+
+  function formatPrice(penAmount, currencyOverride = null) {
+    const curr = currencyOverride || state.currency;
+    const val = convertPenAmount(penAmount, curr);
+    const symbol = curr === "USD" ? "$" : "S/";
+    return `${symbol} ${val.toFixed(2)}`;
+  }
+
+  function formatSecondaryPrice(penAmount) {
+    if (state.currency === "USD") {
+      return `${formatPrice(penAmount, "PEN")} PEN`;
+    }
+    return `${formatPrice(penAmount, "USD")} USD`;
+  }
+
+  function calculateJeyClubPointsForPurchase(penAmount) {
+    const num = Math.max(0, Number(penAmount) || 0);
+    if (num <= 0) return 0;
+    const rate = state.exchangeRate || DEFAULT_EXCHANGE_RATE;
+    const usdAmount = num / rate;
+    return Math.max(1, Math.round(usdAmount * (state.pointsPerUsd || POINTS_PER_USD)));
+  }
+
+  function updateCurrencyBindings() {
+    const rateStr = (state.exchangeRate || DEFAULT_EXCHANGE_RATE).toFixed(2);
+    document.querySelectorAll(".currency-toggle-btn").forEach(btn => {
+      const btnCurr = btn.getAttribute("data-currency-btn");
+      const active = btnCurr === state.currency;
+      btn.classList.toggle("bg-black", active);
+      btn.classList.toggle("text-white", active);
+      btn.classList.toggle("bg-white", !active);
+      btn.classList.toggle("text-neutral-600", !active);
+      btn.classList.toggle("hover:text-black", !active);
+    });
+
+    document.querySelectorAll("[data-exchange-rate-label]").forEach(el => {
+      el.textContent = `TC: 1 USD = S/ ${rateStr}`;
+    });
+
+    document.querySelectorAll("[data-pen-amount]").forEach(el => {
+      const pen = parseFloat(el.getAttribute("data-pen-amount") || "0");
+      if (Number.isFinite(pen)) {
+        el.textContent = formatPrice(pen);
+      }
+    });
+
+    document.querySelectorAll("[data-jeyclub-rate-badge]").forEach(el => {
+      el.textContent = `${state.pointsPerUsd} pts / $1 USD (S/ ${rateStr})`;
+    });
+
+    document.querySelectorAll("[data-jeyclub-rate-desc]").forEach(el => {
+      el.textContent = `Por cada $1.00 USD (S/ ${rateStr} al tipo de cambio oficial del día) acumulas ${state.pointsPerUsd} puntos en compras web y tiendas.`;
+    });
+  }
+
+  function formatAnnouncementText(rawText) {
+    const rateStr = (state.exchangeRate || DEFAULT_EXCHANGE_RATE).toFixed(2);
+    return String(rawText || "")
+      .replace(/S\/\s*3\.49/gi, `S/ ${rateStr}`)
+      .replace(/S\/\s*100\b/gi, formatPrice(100))
+      .replace(/S\/\s*500\b/gi, formatPrice(500));
+  }
+
+  function refreshAllCurrencyViews() {
+    updateCurrencyBindings();
+    const annEl = document.getElementById("announcement-text");
+    if (annEl && Array.isArray(ANNOUNCEMENTS) && ANNOUNCEMENTS[state.currentAnnouncementIdx]) {
+      annEl.textContent = formatAnnouncementText(ANNOUNCEMENTS[state.currentAnnouncementIdx]);
+    }
+    if (document.getElementById("products-grid")) {
+      renderProducts();
+    }
+    if (document.getElementById("product-detail-container") && state.detailProductId) {
+      initProductDetailPage();
+    }
+    updateCartUI();
+    if (document.getElementById("account-page-container") && state.user) {
+      renderAccountPage();
+      initIcons();
+    }
+    if (document.getElementById("jeyclub-member-box")) {
+      renderJeyClubPage();
+      initIcons();
+    }
+    if (document.getElementById("admin-dashboard-root")) {
+      renderAdminDashboard();
+      initIcons();
+    }
+    const modalSearchInput = document.getElementById("modal-search-input");
+    if (modalSearchInput && modalSearchInput.value.trim()) {
+      modalSearchInput.dispatchEvent(new Event("input"));
+    }
+  }
+
+  window.setCurrency = function(curr) {
+    const normalized = curr === "USD" ? "USD" : "PEN";
+    if (state.currency === normalized) return;
+    state.currency = normalized;
+    localStorage.setItem("jeydixon_currency", normalized);
+    refreshAllCurrencyViews();
+    showToast(normalized === "USD"
+      ? `Moneda cambiada a Dólares ($ USD · TC S/ ${state.exchangeRate.toFixed(2)})`
+      : "Moneda cambiada a Soles Peruanos (S/ PEN)"
+    );
+  };
+
+  async function loadStoreSettings() {
+    if (!sb) {
+      updateCurrencyBindings();
+      return;
+    }
+    try {
+      const { data, error } = await sb
+        .from("store_settings")
+        .select("*")
+        .eq("key", "default")
+        .maybeSingle();
+
+      if (error) {
+        const msg = (error.message || "").toLowerCase();
+        const code = error.code || "";
+        if (code === "42P01" || code === "PGRST205" || msg.includes("does not exist") || msg.includes("schema cache")) {
+          state.storeSettingsReady = false;
+        }
+        return;
+      }
+
+      state.storeSettingsReady = true;
+      if (data && Number(data.usd_to_pen_rate) > 0) {
+        state.exchangeRate = Number(data.usd_to_pen_rate);
+        state.pointsPerUsd = Number(data.points_per_usd) || POINTS_PER_USD;
+        state.rateUpdatedAt = data.updated_at || null;
+        state.rateUpdatedBy = data.updated_by_email || "";
+        localStorage.setItem("jeydixon_exchange_rate", String(state.exchangeRate));
+        refreshAllCurrencyViews();
+      }
+    } catch (e) {
+      console.warn("No se pudo leer store_settings:", e);
+    }
+  }
+
+  function applyCatalogOverrides(rows = []) {
+    const map = new Map();
+    BASE_PRODUCTS.forEach(p => {
+      map.set(p.id, {
+        ...p,
+        sizes: [...p.sizes],
+        colors: p.colors.map(c => ({ ...c })),
+        highlights: [...p.highlights]
+      });
+    });
+
+    (rows || []).forEach(r => {
+      if (!r || !r.id) return;
+      if (r.is_deleted) {
+        map.delete(r.id);
+        return;
+      }
+      const prev = map.get(r.id);
+      const parsedSizes = Array.isArray(r.sizes) && r.sizes.length > 0 ? r.sizes : (prev ? prev.sizes : ["Única"]);
+      const parsedColors = Array.isArray(r.colors) && r.colors.length > 0 ? r.colors : (prev ? prev.colors : [{ name: "Estándar", hex: "#111111" }]);
+      const categorySlug = r.category_slug || r.categorySlug || (r.category === "Ropa" ? "ropa" : r.category === "Perfumes" ? "perfumes" : "zapatos");
+      const merged = {
+        ...(prev || {
+          rating: 5.0,
+          reviewsCount: 0,
+          highlights: ["Producto oficial Jeydixon Perú", "Garantía oficial Equinox SAC"],
+          specs: { "Disponibilidad": "Entrega inmediata en Perú" }
+        }),
+        id: r.id,
+        sku: r.sku || prev?.sku || `JX-${r.id.toUpperCase()}`,
+        name: r.name || prev?.name || "Producto Jeydixon",
+        brand: r.brand || prev?.brand || "Jeydixon",
+        category: r.category || prev?.category || "Zapatos",
+        categorySlug,
+        subCategory: r.sub_category || r.subCategory || prev?.subCategory || "Colección Oficial",
+        gender: r.gender || prev?.gender || "Unisex",
+        subtitle: r.subtitle ?? prev?.subtitle ?? "",
+        badge: r.badge ?? prev?.badge ?? "Nuevo",
+        badgeColor: r.badge_color || r.badgeColor || prev?.badgeColor || "bg-black text-white",
+        price: Number(r.price ?? prev?.price ?? 0),
+        originalPrice: r.original_price !== undefined && r.original_price !== null && r.original_price !== ""
+          ? Number(r.original_price)
+          : (r.originalPrice !== undefined ? r.originalPrice : (prev?.originalPrice ?? null)),
+        stock: Number.isFinite(Number(r.stock)) ? Number(r.stock) : (prev?.stock ?? 10),
+        sizes: parsedSizes,
+        colors: parsedColors,
+        image: r.image || prev?.image || "https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=800&q=80",
+        hoverImage: r.hover_image || r.hoverImage || r.image || prev?.hoverImage || prev?.image || "",
+        description: r.description ?? prev?.description ?? ""
+      };
+      map.set(r.id, merged);
+    });
+
+    PRODUCTS.length = 0;
+    map.forEach(p => {
+      PRODUCTS.push(p);
+      if (!state.selectedSizes[p.id]) state.selectedSizes[p.id] = p.sizes[0];
+      if (!state.selectedColors[p.id]) state.selectedColors[p.id] = p.colors[0];
+    });
+
+    const countAllEl = document.getElementById("count-all");
+    const countZapEl = document.getElementById("count-zapatos");
+    const countRopaEl = document.getElementById("count-ropa");
+    const countPerfEl = document.getElementById("count-perfumes");
+    if (countAllEl) countAllEl.textContent = `(${PRODUCTS.length})`;
+    if (countZapEl) countZapEl.textContent = `(${PRODUCTS.filter(p => p.categorySlug === "zapatos").length})`;
+    if (countRopaEl) countRopaEl.textContent = `(${PRODUCTS.filter(p => p.categorySlug === "ropa").length})`;
+    if (countPerfEl) countPerfEl.textContent = `(${PRODUCTS.filter(p => p.categorySlug === "perfumes").length})`;
+
+    if (document.getElementById("products-grid")) renderProducts();
+    if (document.getElementById("product-detail-container") && state.detailProductId) initProductDetailPage();
+  }
+
+  async function loadStoreCatalog() {
+    let localRows = [];
+    try {
+      localRows = JSON.parse(localStorage.getItem("jeydixon_custom_catalog") || "[]");
+    } catch {
+      localRows = [];
+    }
+
+    if (!sb) {
+      applyCatalogOverrides(localRows);
+      return;
+    }
+
+    try {
+      const { data, error } = await sb.from("store_products").select("*");
+      if (error) {
+        const msg = (error.message || "").toLowerCase();
+        const code = error.code || "";
+        if (code === "42P01" || code === "PGRST205" || msg.includes("does not exist") || msg.includes("schema cache")) {
+          state.storeProductsReady = false;
+        }
+        applyCatalogOverrides(localRows);
+        return;
+      }
+      state.storeProductsReady = true;
+      const merged = [...localRows];
+      (data || []).forEach(cloudRow => {
+        const idx = merged.findIndex(x => x.id === cloudRow.id);
+        if (idx >= 0) merged[idx] = cloudRow;
+        else merged.push(cloudRow);
+      });
+      applyCatalogOverrides(merged);
+    } catch {
+      applyCatalogOverrides(localRows);
+    }
+  }
+
+  async function loadStorePromotions() {
+    let localPromos = [];
+    try {
+      localPromos = JSON.parse(localStorage.getItem("jeydixon_custom_promotions") || "[]");
+    } catch {
+      localPromos = [];
+    }
+
+    const mergePromos = (cloudRows = []) => {
+      const map = new Map();
+      DEFAULT_PROMOTIONS.forEach(p => map.set(p.code, { ...p }));
+      localPromos.forEach(p => { if (p && p.code) map.set(p.code.toUpperCase(), { ...p, code: p.code.toUpperCase() }); });
+      cloudRows.forEach(p => { if (p && p.code) map.set(p.code.toUpperCase(), { ...p, code: p.code.toUpperCase() }); });
+      state.promotions = Array.from(map.values()).filter(p => !p._deleted);
+    };
+
+    if (!sb) {
+      mergePromos([]);
+      return;
+    }
+
+    try {
+      const { data, error } = await sb.from("store_promotions").select("*").order("created_at", { ascending: false });
+      if (error) {
+        const msg = (error.message || "").toLowerCase();
+        const code = error.code || "";
+        if (code === "42P01" || code === "PGRST205" || msg.includes("does not exist") || msg.includes("schema cache")) {
+          state.storePromotionsReady = false;
+        }
+        mergePromos([]);
+        return;
+      }
+      state.storePromotionsReady = true;
+      mergePromos(data || []);
+    } catch {
+      mergePromos([]);
+    }
+  }
+
+  function findPromotionByCode(code) {
+    if (!code) return null;
+    const upper = String(code).trim().toUpperCase();
+    return state.promotions.find(p => p.code.toUpperCase() === upper && p.active !== false) || null;
+  }
+
+  window.submitAdminExchangeRateForm = async function(e) {
+    e.preventDefault();
+    if (!isCurrentUserAdmin()) {
+      showToast("Acceso denegado: solo el administrador puede cambiar el tipo de cambio.");
+      return;
+    }
+    const input = document.getElementById("admin-rate-input");
+    const newRate = parseFloat((input?.value || "").replace(",", "."));
+    if (!Number.isFinite(newRate) || newRate < 1 || newRate > 20) {
+      showToast("Ingresa un tipo de cambio válido (entre 1.00 y 20.00 PEN por USD).");
+      return;
+    }
+
+    const roundedRate = Math.round(newRate * 10000) / 10000;
+    const btn = document.getElementById("admin-rate-save-btn");
+    if (btn) { btn.disabled = true; btn.textContent = "Guardando..."; }
+
+    let savedInCloud = false;
+    if (sb && state.storeSettingsReady) {
+      const { error } = await sb.from("store_settings").upsert({
+        key: "default",
+        usd_to_pen_rate: roundedRate,
+        points_per_usd: POINTS_PER_USD,
+        updated_by: state.user.id,
+        updated_by_email: state.user.email,
+        updated_at: new Date().toISOString()
+      }, { onConflict: "key" });
+
+      if (!error) {
+        savedInCloud = true;
+        state.rateUpdatedAt = new Date().toISOString();
+        state.rateUpdatedBy = state.user.email;
+      } else {
+        const msg = (error.message || "").toLowerCase();
+        const code = error.code || "";
+        if (code === "42P01" || code === "PGRST205" || msg.includes("does not exist") || msg.includes("schema cache")) {
+          state.storeSettingsReady = false;
+        } else {
+          if (btn) { btn.disabled = false; btn.textContent = "Guardar Tipo de Cambio Oficial"; }
+          showToast("No tienes permisos de administrador en Supabase para cambiar el tipo de cambio.");
+          return;
+        }
+      }
+    }
+
+    if (btn) { btn.disabled = false; btn.textContent = "Guardar Tipo de Cambio Oficial"; }
+
+    state.exchangeRate = roundedRate;
+    localStorage.setItem("jeydixon_exchange_rate", String(roundedRate));
+    refreshAllCurrencyViews();
+    showToast(savedInCloud
+      ? `Tipo de cambio actualizado en Supabase: 1 USD = S/ ${roundedRate.toFixed(2)}`
+      : `Tipo de cambio aplicado en local: 1 USD = S/ ${roundedRate.toFixed(2)}`
+    );
+  };
+
+  window.resetAdminExchangeRate = function() {
+    if (!isCurrentUserAdmin()) return;
+    const input = document.getElementById("admin-rate-input");
+    if (input) input.value = DEFAULT_EXCHANGE_RATE.toFixed(2);
+    const form = document.getElementById("admin-rate-form");
+    if (form) form.requestSubmit();
   };
 
   PRODUCTS.forEach(p => {
@@ -47,9 +468,52 @@ document.addEventListener("DOMContentLoaded", () => {
     state.selectedColors[p.id] = p.colors[0];
   });
 
+  const JEYCLUB_LEVELS = [
+    {
+      level: 1,
+      title: "Nivel 1",
+      min: 1,
+      max: 999,
+      rangeLabel: "1 – 999 pts",
+      dotClass: "bg-neutral-400",
+      badgeClass: "bg-neutral-100 text-neutral-800",
+      benefit: "Acceso a ofertas para miembros y lanzamientos seleccionados."
+    },
+    {
+      level: 2,
+      title: "Nivel 2",
+      min: 1000,
+      max: 2999,
+      rangeLabel: "1,000 – 2,999 pts",
+      dotClass: "bg-sky-600",
+      badgeClass: "bg-sky-100 text-sky-900",
+      benefit: "Acceso anticipado a productos y promociones especiales."
+    },
+    {
+      level: 3,
+      title: "Nivel 3",
+      min: 3000,
+      max: 8999,
+      rangeLabel: "3,000 – 8,999 pts",
+      dotClass: "bg-emerald-600",
+      badgeClass: "bg-emerald-100 text-emerald-900",
+      benefit: "Envío estándar gratuito en todos tus pedidos sin monto mínimo."
+    },
+    {
+      level: 4,
+      title: "Nivel 4",
+      min: 9000,
+      max: Infinity,
+      rangeLabel: "9,000+ pts",
+      dotClass: "bg-[#c5a059]",
+      badgeClass: "bg-amber-100 text-amber-900",
+      benefit: "Cupón de descuento exclusivo o regalo sorpresa en el mes de tu cumpleaños."
+    }
+  ];
+
   // Inicializar Componentes
-  ensureAccountModal();
   initIcons();
+  updateCurrencyBindings();
   initAnnouncementBar();
   initCart();
   initWishlist();
@@ -58,14 +522,19 @@ document.addEventListener("DOMContentLoaded", () => {
   initGlobalKeyHandlers();
   initSupabaseAuth();
 
-  // Inicializar vista actual (Catálogo o Página Completa de Producto)
+  // Abrir carrito automáticamente si viene de login para finalizar compra
+  const initialUrlParams = new URLSearchParams(window.location.search);
+  if (initialUrlParams.get("openCart") === "1") {
+    setTimeout(() => openCart(), 250);
+  }
+
+  // Inicializar vista actual (Catálogo, Producto o Mi Cuenta)
   if (document.getElementById("products-grid")) {
     initQuickCategories();
     initSortAndFilters();
     initCampaignNavigation();
 
-    const params = new URLSearchParams(window.location.search);
-    const catParam = params.get("cat");
+    const catParam = initialUrlParams.get("cat");
     if (catParam && ["all", "zapatos", "ropa", "perfumes"].includes(catParam)) {
       setCategoryFilter(catParam);
     } else {
@@ -77,6 +546,18 @@ document.addEventListener("DOMContentLoaded", () => {
     initProductDetailPage();
   }
 
+  if (document.getElementById("jeyclub-member-box")) {
+    initJeyClubPage();
+  }
+
+  if (document.getElementById("account-page-container")) {
+    initAccountPage();
+  }
+
+  if (document.getElementById("admin-dashboard-root")) {
+    initAdminDashboardPage();
+  }
+
   // ==========================================================
   // NAVEGACIÓN ENTRE PÁGINAS Y BOTÓN ATRÁS
   // ==========================================================
@@ -86,8 +567,14 @@ document.addEventListener("DOMContentLoaded", () => {
   window.goToProduct = goToProduct;
   window.openProductQuickView = goToProduct;
 
+  function goToAccount(tab = "") {
+    window.location.href = tab ? `account.html?tab=${encodeURIComponent(tab)}` : "account.html";
+  }
+  window.goToAccount = goToAccount;
+  window.openAccountModal = goToAccount;
+
   function goBackToStore() {
-    if (window.history.length > 1 && document.referrer && document.referrer.indexOf(window.location.host) !== -1) {
+    if (window.history.length > 1 && document.referrer && document.referrer.indexOf(window.location.host) !== -1 && document.referrer.indexOf("account.html") === -1) {
       window.history.back();
     } else {
       window.location.href = "index.html#seccion-catalogo";
@@ -118,7 +605,7 @@ document.addEventListener("DOMContentLoaded", () => {
       state.currentAnnouncementIdx = (index + ANNOUNCEMENTS.length) % ANNOUNCEMENTS.length;
       textEl.classList.remove("ticker-anim");
       void textEl.offsetWidth;
-      textEl.textContent = ANNOUNCEMENTS[state.currentAnnouncementIdx];
+      textEl.textContent = formatAnnouncementText(ANNOUNCEMENTS[state.currentAnnouncementIdx]);
       textEl.classList.add("ticker-anim");
     }
 
@@ -368,11 +855,11 @@ document.addEventListener("DOMContentLoaded", () => {
         <div class="mt-3 pt-2.5 border-t border-neutral-100 flex items-center justify-between gap-2">
           <div class="flex items-baseline gap-2 flex-wrap">
             <span class="font-heading font-black text-base sm:text-lg text-neutral-900">
-              S/ ${prod.price.toFixed(2)}
+              ${formatPrice(prod.price)}
             </span>
             ${prod.originalPrice ? `
               <span class="text-xs text-neutral-400 line-through">
-                S/ ${prod.originalPrice.toFixed(2)}
+                ${formatPrice(prod.originalPrice)}
               </span>
             ` : ""}
             ${discountPct > 0 ? `
@@ -561,13 +1048,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
           <div class="mt-6 p-4 bg-neutral-50 rounded-2xl border border-neutral-200">
             <div class="flex items-baseline gap-3 flex-wrap">
-              <span class="font-heading font-black text-3xl sm:text-4xl text-neutral-900">S/ ${prod.price.toFixed(2)}</span>
-              ${prod.originalPrice ? `<span class="text-base text-neutral-400 line-through">S/ ${prod.originalPrice.toFixed(2)}</span>` : ""}
-              <span class="text-[11px] bg-white border border-neutral-200 text-neutral-800 font-bold px-2.5 py-0.5 rounded">IGV incluido</span>
+              <span class="font-heading font-black text-3xl sm:text-4xl text-neutral-900">${formatPrice(prod.price)}</span>
+              ${prod.originalPrice ? `<span class="text-base text-neutral-400 line-through">${formatPrice(prod.originalPrice)}</span>` : ""}
+              <span class="text-[11px] bg-white border border-neutral-200 text-neutral-800 font-bold px-2.5 py-0.5 rounded">${state.currency === "USD" ? "USD ($)" : "IGV incluido"}</span>
             </div>
-            <p class="text-xs text-neutral-600 mt-1.5">
-              Págalo en <strong>3 cuotas sin intereses</strong> de S/ ${(prod.price / 3).toFixed(2)} con BBVA, BCP, Interbank o Diners.
+            <p class="text-[11px] text-neutral-500 font-semibold mt-1">
+              Equivalente: <strong class="text-neutral-800">${formatSecondaryPrice(prod.price)}</strong> · Tipo de cambio: 1 USD = S/ ${state.exchangeRate.toFixed(2)}
             </p>
+            <p class="text-xs text-neutral-600 mt-1.5">
+              Págalo en <strong>3 cuotas sin intereses</strong> de ${formatPrice(prod.price / 3)} con BBVA, BCP, Interbank o Diners.
+            </p>
+            <div class="mt-3 pt-3 border-t border-neutral-200 grid grid-cols-2 gap-2" role="group" aria-label="Elegir moneda de pago">
+              <button type="button" data-currency-btn="PEN" onclick="setCurrency('PEN')" class="currency-toggle-btn py-2 px-3 rounded-xl text-xs font-black border border-neutral-200 transition ${state.currency === 'PEN' ? 'bg-black text-white' : 'bg-white text-neutral-600 hover:text-black'}">🇵🇪 Pagar en Soles (S/)</button>
+              <button type="button" data-currency-btn="USD" onclick="setCurrency('USD')" class="currency-toggle-btn py-2 px-3 rounded-xl text-xs font-black border border-neutral-200 transition ${state.currency === 'USD' ? 'bg-black text-white' : 'bg-white text-neutral-600 hover:text-black'}">🇺🇸 Pagar en Dólares ($)</button>
+            </div>
           </div>
 
           <div class="mt-6">
@@ -632,7 +1126,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 class="flex-1 btn-jeydixon-black py-4 text-xs sm:text-sm uppercase tracking-wider font-extrabold shadow-xl flex items-center justify-center gap-2"
               >
                 <i data-lucide="shopping-bag" class="w-4 h-4"></i>
-                <span id="pd-add-btn-text">Añadir al Carrito · S/ ${prod.price.toFixed(2)}</span>
+                <span id="pd-add-btn-text">Añadir al Carrito · ${formatPrice(prod.price * state.detailQty)}</span>
               </button>
 
               <button 
@@ -658,11 +1152,11 @@ document.addEventListener("DOMContentLoaded", () => {
           <div class="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-neutral-700 bg-neutral-50 p-4 rounded-2xl border border-neutral-200">
             <div class="flex items-start gap-2">
               <i data-lucide="truck" class="w-4 h-4 text-black flex-shrink-0 mt-0.5"></i>
-              <span><strong>Envío gratis</strong> desde S/ 180 a Lima y todo el Perú.</span>
+              <span><strong>Envío gratis</strong> desde ${formatPrice(state.freeShippingThreshold)} a Lima y todo el Perú.</span>
             </div>
             <div class="flex items-start gap-2">
-              <i data-lucide="shield-check" class="w-4 h-4 text-green-700 flex-shrink-0 mt-0.5"></i>
-              <span><strong>100% Original</strong> con garantía oficial Equinox SAC.</span>
+              <i data-lucide="crown" class="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5"></i>
+              <span><strong>JeyClub:</strong> Ganas <strong>+${calculateJeyClubPointsForPurchase(prod.price)} pts</strong> por unidad (5 pts / $1 USD).</span>
             </div>
           </div>
         </div>
@@ -733,6 +1227,8 @@ document.addEventListener("DOMContentLoaded", () => {
               <p><strong>Cambios sin costo:</strong> 30 días en tiendas de Jockey Plaza, Larcomar, Salaverry y San Isidro.</p>
             </div>
           </div>
+
+          <div id="pd-review-box" class="bg-white p-6 rounded-2xl border border-neutral-200 space-y-4"></div>
         </div>
       </div>
     `;
@@ -744,6 +1240,7 @@ document.addEventListener("DOMContentLoaded", () => {
       relatedGrid.innerHTML = related.map(p => buildProductCardHTML(p)).join("");
     }
 
+    renderProductReviewBox(prod.id);
     initIcons();
   }
 
@@ -777,8 +1274,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const btnTextEl = document.getElementById("pd-add-btn-text");
     if (qtyEl) qtyEl.textContent = state.detailQty;
     if (btnTextEl) {
-      const total = (prod.price * state.detailQty).toFixed(2);
-      btnTextEl.textContent = `Añadir al Carrito · S/ ${total}`;
+      btnTextEl.textContent = `Añadir al Carrito · ${formatPrice(prod.price * state.detailQty)}`;
     }
   };
 
@@ -935,6 +1431,7 @@ document.addEventListener("DOMContentLoaded", () => {
       updatedItem = {
         key: cartItemKey,
         id: product.id,
+        sku: product.sku || "",
         name: product.name,
         brand: product.brand,
         category: product.category,
@@ -989,8 +1486,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const cartTotalEl = document.getElementById("cart-total");
     const cartDiscountRow = document.getElementById("cart-discount-row");
     const cartDiscountEl = document.getElementById("cart-discount-amount");
-    const shippingBarProgress = document.getElementById("shipping-bar-progress");
-    const shippingBarText = document.getElementById("shipping-bar-text");
     const shippingCostEl = document.getElementById("cart-shipping-cost");
 
     const totalItems = state.cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -1006,50 +1501,58 @@ document.addEventListener("DOMContentLoaded", () => {
     const subtotal = state.cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
     
     let discount = 0;
-    if (state.activeCoupon === "BIENVENIDO15") {
-      discount = subtotal * 0.15;
-    } else if (state.activeCoupon === "JEYDIXON100" || state.activeCoupon === "GLOW100") {
-      if (subtotal >= 500) {
-        discount = 100.00;
+    const promo = findPromotionByCode(state.activeCoupon);
+    if (promo) {
+      if (promo.discount_type === "percent") {
+        discount = subtotal * (Number(promo.discount_value || 0) / 100);
+      } else if (subtotal >= Number(promo.min_subtotal_pen || 0)) {
+        discount = Math.min(subtotal, Number(promo.discount_value || 0));
       }
     }
     state.discountAmount = discount;
 
     const isFreeShipping = subtotal >= state.freeShippingThreshold || subtotal === 0;
-    const diff = state.freeShippingThreshold - subtotal;
-    const progressPercent = Math.min(100, Math.max(0, (subtotal / state.freeShippingThreshold) * 100));
-
-    if (shippingBarProgress && shippingBarText) {
-      shippingBarProgress.style.width = `${progressPercent}%`;
-      if (subtotal === 0) {
-        shippingBarText.innerHTML = `Envío GRATIS a todo el Perú en compras desde <strong>S/ ${state.freeShippingThreshold.toFixed(2)}</strong>`;
-      } else if (isFreeShipping) {
-        shippingBarText.innerHTML = `🎉 <strong>¡Felicidades!</strong> Calificas para <strong>ENVÍO GRATIS</strong> a todo el Perú`;
-      } else {
-        shippingBarText.innerHTML = `Agrega <strong>S/ ${diff.toFixed(2)}</strong> más para obtener <strong>ENVÍO GRATIS</strong>`;
-      }
-    }
 
     if (shippingCostEl) {
       if (subtotal === 0) {
-        shippingCostEl.textContent = "S/ 0.00";
+        shippingCostEl.textContent = formatPrice(0);
       } else if (isFreeShipping) {
         shippingCostEl.innerHTML = `<span class="text-green-600 font-bold uppercase text-xs">Gratis</span>`;
       } else {
-        shippingCostEl.textContent = "S/ 15.00";
+        shippingCostEl.textContent = formatPrice(15.00);
       }
     }
 
     const shippingFee = (subtotal > 0 && !isFreeShipping) ? 15.00 : 0.00;
     const grandTotal = Math.max(0, subtotal - discount + shippingFee);
 
-    if (cartSubtotalEl) cartSubtotalEl.textContent = `S/ ${subtotal.toFixed(2)}`;
-    if (cartTotalEl) cartTotalEl.textContent = `S/ ${grandTotal.toFixed(2)}`;
+    if (cartSubtotalEl) cartSubtotalEl.textContent = formatPrice(subtotal);
+    if (cartTotalEl) cartTotalEl.textContent = formatPrice(grandTotal);
+
+    const checkoutBtnRef = document.getElementById("checkout-btn");
+    if (checkoutBtnRef && checkoutBtnRef.parentElement) {
+      let earnEl = document.getElementById("cart-jeyclub-earn");
+      if (!earnEl) {
+        earnEl = document.createElement("div");
+        earnEl.id = "cart-jeyclub-earn";
+        checkoutBtnRef.parentElement.insertBefore(earnEl, checkoutBtnRef);
+      }
+      if (grandTotal > 0) {
+        const previewPts = calculateJeyClubPointsForPurchase(grandTotal);
+        earnEl.className = "mb-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 font-semibold text-center";
+        earnEl.innerHTML = `Al aprobarse el pedido sumarás <strong class="text-black">+${previewPts.toLocaleString("es-PE")} pts JeyClub</strong> · ${state.pointsPerUsd} pts / $1 USD`;
+        checkoutBtnRef.innerHTML = `<span>Generar Pedido · ${formatPrice(grandTotal)} (${state.currency === "USD" ? "USD" : "PEN"})</span><i data-lucide="message-circle" class="w-3.5 h-3.5"></i>`;
+      } else {
+        earnEl.className = "hidden";
+        earnEl.innerHTML = "";
+        checkoutBtnRef.innerHTML = `<span>Generar Pedido por WhatsApp</span><i data-lucide="message-circle" class="w-3.5 h-3.5"></i>`;
+      }
+    }
 
     if (cartDiscountRow && cartDiscountEl) {
       if (discount > 0) {
         cartDiscountRow.classList.remove("hidden");
-        cartDiscountEl.textContent = `- S/ ${discount.toFixed(2)}`;
+        cartDiscountEl.textContent = `- ${formatPrice(discount)}`;
       } else {
         cartDiscountRow.classList.add("hidden");
       }
@@ -1083,7 +1586,7 @@ document.addEventListener("DOMContentLoaded", () => {
               </div>
 
               <div class="text-right">
-                <span class="font-heading font-black text-sm text-neutral-900">S/ ${(item.price * item.quantity).toFixed(2)}</span>
+                <span class="font-heading font-black text-sm text-neutral-900">${formatPrice(item.price * item.quantity)}</span>
               </div>
             </div>
           </div>
@@ -1105,26 +1608,31 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const code = couponInput.value.trim().toUpperCase();
     const subtotal = state.cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+    const promo = findPromotionByCode(code);
 
-    if (code === "BIENVENIDO15") {
-      state.activeCoupon = "BIENVENIDO15";
-      couponFeedback.className = "text-xs text-green-600 mt-1.5 font-medium block";
-      couponFeedback.textContent = "✓ ¡Cupón BIENVENIDO15 aplicado! 15% de descuento.";
-      showToast("¡Cupón BIENVENIDO15 activado con 15% OFF!");
-    } else if (code === "JEYDIXON100" || code === "GLOW100") {
-      if (subtotal >= 500) {
-        state.activeCoupon = code;
-        couponFeedback.className = "text-xs text-green-600 mt-1.5 font-medium block";
-        couponFeedback.textContent = `✓ ¡Cupón ${code} aplicado! S/ 100 de descuento.`;
-        showToast(`¡Cupón ${code} activado con S/ 100 OFF!`);
-      } else {
-        couponFeedback.className = "text-xs text-red-500 mt-1.5 font-medium block";
-        couponFeedback.textContent = `El cupón ${code} requiere una compra mínima de S/ 500 (Subtotal actual: S/ ${subtotal.toFixed(2)})`;
-      }
-    } else {
+    if (!promo) {
       couponFeedback.className = "text-xs text-red-500 mt-1.5 font-medium block";
-      couponFeedback.textContent = "Cupón no válido o expirado.";
+      couponFeedback.textContent = "Cupón o Tarjeta de Regalo no válida o expirada.";
+      updateCartUI();
+      return;
     }
+
+    const minPen = Number(promo.min_subtotal_pen || 0);
+    if (promo.discount_type !== "percent" && subtotal < minPen) {
+      couponFeedback.className = "text-xs text-red-500 mt-1.5 font-medium block";
+      couponFeedback.textContent = `El código ${promo.code} requiere una compra mínima de ${formatPrice(minPen)} (Subtotal: ${formatPrice(subtotal)})`;
+      updateCartUI();
+      return;
+    }
+
+    state.activeCoupon = promo.code;
+    const labelType = promo.promo_type === "giftcard" ? "Tarjeta de Regalo" : "Cupón";
+    const descTxt = promo.discount_type === "percent"
+      ? `${Number(promo.discount_value)}% de descuento`
+      : `${formatPrice(Number(promo.discount_value))} de descuento`;
+    couponFeedback.className = "text-xs text-green-600 mt-1.5 font-medium block";
+    couponFeedback.textContent = `✓ ¡${labelType} ${promo.code} aplicado! (${descTxt}).`;
+    showToast(`¡${labelType} ${promo.code} activado!`);
     updateCartUI();
   }
 
@@ -1137,14 +1645,14 @@ document.addEventListener("DOMContentLoaded", () => {
     if (headerWishlistBtn) {
       headerWishlistBtn.addEventListener("click", () => {
         if (state.user) {
-          openAccountModal("favorites");
+          goToAccount("favorites");
           return;
         }
         if (state.wishlist.length === 0) {
           showToast("Aún no tienes favoritos guardados. Toca el corazón en cualquier producto.");
           return;
         }
-        openAccountModal("login");
+        goToAccount("login");
       });
     }
   }
@@ -1194,10 +1702,10 @@ document.addEventListener("DOMContentLoaded", () => {
       detailFavIcon.classList.toggle("text-neutral-700", !nowFav);
     }
 
-    // Re-render favoritos dentro del modal de cuenta si está abierto
-    const accountModal = document.getElementById("account-modal");
-    if (accountModal && !accountModal.classList.contains("hidden") && state.user && state.accountTab === "favorites") {
-      renderAccountModalContent();
+    // Re-render favoritos dentro de la página Mi Cuenta si está abierta
+    if (document.getElementById("account-page-container") && state.user) {
+      renderAccountPage();
+      initIcons();
     }
   };
 
@@ -1228,16 +1736,26 @@ document.addEventListener("DOMContentLoaded", () => {
   async function initSupabaseAuth() {
     if (!sb) return;
 
+    await Promise.all([loadStoreSettings(), loadStoreCatalog(), loadStorePromotions()]);
+
     try {
       const { data } = await sb.auth.getSession();
       if (data && data.session && data.session.user) {
         await handleSignedInUser(data.session.user);
       } else {
         updateHeaderAuthUI();
+        if (document.getElementById("admin-dashboard-root")) {
+          renderAdminDashboard();
+          initIcons();
+        }
       }
     } catch (err) {
       console.error("Error restaurando sesión Supabase:", err);
       updateHeaderAuthUI();
+      if (document.getElementById("admin-dashboard-root")) {
+        renderAdminDashboard();
+        initIcons();
+      }
     }
 
     sb.auth.onAuthStateChange(async (event, session) => {
@@ -1245,8 +1763,14 @@ document.addEventListener("DOMContentLoaded", () => {
         if (session && session.user) {
           await handleSignedInUser(session.user);
         }
-        openAccountModal("security");
-        showToast("Ingresa tu nueva contraseña para actualizarla.");
+        if (document.getElementById("account-page-container")) {
+          state.accountTab = "security";
+          renderAccountPage();
+          initIcons();
+          showToast("Ingresa tu nueva contraseña para actualizarla.");
+        } else {
+          goToAccount("security");
+        }
         return;
       }
 
@@ -1258,7 +1782,25 @@ document.addEventListener("DOMContentLoaded", () => {
         state.user = null;
         state.profile = null;
         state.orders = [];
+        state.adminOrders = [];
+        state.adminProfiles = [];
         updateHeaderAuthUI();
+        if (document.getElementById("account-page-container")) {
+          renderAccountPage();
+          initIcons();
+        }
+        if (document.getElementById("admin-dashboard-root")) {
+          renderAdminDashboard();
+          initIcons();
+        }
+        if (document.getElementById("jeyclub-member-box")) {
+          renderJeyClubPage();
+          initIcons();
+        }
+        if (state.detailProductId) {
+          renderProductReviewBox(state.detailProductId);
+          initIcons();
+        }
       }
     });
   }
@@ -1380,16 +1922,36 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
 
+    // 3.5 Inicializar puntos de bienvenida JeyClub si la cuenta aún no los tiene
+    if (user.user_metadata?.jeyclub_points === undefined && user.user_metadata?.jeyclub_points === undefined) {
+      const existingPts = Number(state.profile?.jeyclub_points || 0);
+      await saveJeyClubDataToSupabase({ points: existingPts > 0 ? existingPts : 300 });
+    }
+
     // 4. Cargar Historial de Compras
     await loadUserOrders();
     updateHeaderAuthUI();
 
-    // Si estaba intentando hacer checkout, volver a abrir el carrito o continuar
-    if (state.pendingCheckout) {
-      state.pendingCheckout = false;
-      closeAccountModal();
-      openCart();
-      showToast("¡Sesión iniciada! Ya puedes finalizar tu pedido y guardarlo en tu historial.");
+    if (document.getElementById("account-page-container")) {
+      renderAccountPage();
+      initIcons();
+    }
+    if (document.getElementById("admin-dashboard-root")) {
+      await loadAdminDashboardData();
+      renderAdminDashboard();
+      initIcons();
+    }
+    if (document.getElementById("jeyclub-member-box")) {
+      renderJeyClubPage();
+      initIcons();
+    }
+    if (document.getElementById("admin-dashboard-root")) {
+      renderAdminDashboard();
+      initIcons();
+    }
+    if (state.detailProductId) {
+      renderProductReviewBox(state.detailProductId);
+      initIcons();
     }
   }
 
@@ -1432,24 +1994,58 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  function getUserAvatarUrl() {
+    if (!state.user) return "";
+    return (
+      (state.profile && state.profile.avatar_url) ||
+      (state.user.user_metadata && state.user.user_metadata.avatar_url) ||
+      ""
+    );
+  }
+
   function updateHeaderAuthUI() {
     const guestLinks = document.getElementById("header-guest-links");
     const userLinks = document.getElementById("header-user-links");
     const greetingEl = document.getElementById("header-user-greeting");
     const dotEl = document.getElementById("account-status-dot");
+    const avatarSlot = document.getElementById("header-avatar-slot");
 
     if (state.user) {
       const displayName = (state.profile && state.profile.full_name)
         || (state.user.user_metadata && state.user.user_metadata.full_name)
         || (state.user.email ? state.user.email.split("@")[0] : "Mi Cuenta");
+      const avatarUrl = getUserAvatarUrl();
 
       if (guestLinks) guestLinks.classList.add("hidden");
       if (userLinks) {
         userLinks.classList.remove("hidden");
         userLinks.classList.add("flex");
       }
-      if (greetingEl) greetingEl.textContent = `Hola, ${displayName}`;
+      if (greetingEl) greetingEl.textContent = `Hola, ${displayName} · ${getUserJeyClubPoints().toLocaleString("es-PE")} pts`;
+      if (userLinks) {
+        let adminPill = document.getElementById("header-admin-pill");
+        if (isCurrentUserAdmin()) {
+          if (!adminPill) {
+            adminPill = document.createElement("a");
+            adminPill.id = "header-admin-pill";
+            adminPill.href = "admin.html";
+            adminPill.className = "bg-[#c5a059] text-black font-black px-2.5 py-0.5 rounded-full text-[10px] uppercase hover:brightness-110 transition whitespace-nowrap";
+            adminPill.textContent = "Dashboard Admin";
+            userLinks.insertBefore(adminPill, userLinks.firstChild);
+          }
+        } else if (adminPill) {
+          adminPill.remove();
+        }
+      }
       if (dotEl) dotEl.classList.remove("hidden");
+      if (avatarSlot) {
+        if (avatarUrl) {
+          avatarSlot.innerHTML = `<img src="${avatarUrl}" alt="${displayName}" class="w-7 h-7 rounded-full object-cover border border-neutral-300" />`;
+        } else {
+          const initials = (displayName || "JX").slice(0, 2).toUpperCase();
+          avatarSlot.innerHTML = `<span class="w-7 h-7 rounded-full bg-black text-white text-[10px] font-black flex items-center justify-center">${initials}</span>`;
+        }
+      }
     } else {
       if (guestLinks) guestLinks.classList.remove("hidden");
       if (userLinks) {
@@ -1457,68 +2053,1449 @@ document.addEventListener("DOMContentLoaded", () => {
         userLinks.classList.remove("flex");
       }
       if (dotEl) dotEl.classList.add("hidden");
+      if (avatarSlot) {
+        avatarSlot.innerHTML = `<i data-lucide="user" class="w-5 h-5"></i>`;
+        initIcons();
+      }
     }
   }
 
-  function ensureAccountModal() {
-    if (document.getElementById("account-modal")) return;
-    const modalHTML = `
-      <div id="account-modal" class="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-5">
-        <div id="account-modal-card" class="relative bg-white rounded-3xl shadow-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto">
-          <button type="button" onclick="closeAccountModal()" class="sticky top-4 float-right mr-4 mt-4 z-30 w-10 h-10 rounded-full bg-neutral-100 hover:bg-neutral-200 flex items-center justify-center text-neutral-700 transition" aria-label="Cerrar cuenta">
-            <i data-lucide="x" class="w-5 h-5"></i>
-          </button>
-          <div id="account-modal-content" class="clear-both p-6 sm:p-8 pt-2"></div>
-        </div>
+  // ========================================================
+  // SISTEMA DE FIDELIZACIÓN JEYCLUB PERÚ
+  // ========================================================
+  function getUserJeyClubPoints() {
+    if (!state.user) return 0;
+    const profPts = Number(state.profile?.jeyclub_points);
+    const metaPts = Number(state.user.user_metadata?.jeyclub_points);
+    const vals = [profPts, metaPts].filter(n => Number.isFinite(n) && n >= 0);
+    if (vals.length === 0) return 300;
+    return Math.floor(Math.max(...vals));
+  }
+
+  function hasJeyClubProfileBonus() {
+    if (!state.user) return false;
+    return Boolean(state.user.user_metadata?.jeyclub_profile_bonus ?? state.profile?.jeyclub_profile_bonus);
+  }
+
+  function getUserJeyClubReviews() {
+    if (!state.user) return [];
+    const list = state.user.user_metadata?.jeyclub_reviews;
+    return Array.isArray(list) ? list : [];
+  }
+
+  function getJeyClubStatus(points = 0) {
+    const pts = Math.max(0, Number(points) || 0);
+    let current = JEYCLUB_LEVELS[0];
+    for (const lvl of JEYCLUB_LEVELS) {
+      if (pts >= lvl.min) current = lvl;
+    }
+    const nextLevel = JEYCLUB_LEVELS.find(l => l.level === current.level + 1) || null;
+    if (!nextLevel) {
+      return {
+        points: pts,
+        current,
+        nextLevel: null,
+        pointsToNext: 0,
+        progressPct: 100
+      };
+    }
+    const span = Math.max(1, nextLevel.min - (current.level === 1 ? 0 : current.min));
+    const gained = Math.max(0, pts - (current.level === 1 ? 0 : current.min));
+    const progressPct = Math.min(100, Math.round((gained / span) * 100));
+    return {
+      points: pts,
+      current,
+      nextLevel,
+      pointsToNext: Math.max(0, nextLevel.min - pts),
+      progressPct
+    };
+  }
+
+  async function saveJeyClubDataToSupabase({ points, profileBonus, reviews } = {}) {
+    if (!sb || !state.user) return false;
+    const metaPayload = {};
+    if (typeof points === "number") metaPayload.jeyclub_points = Math.max(0, Math.floor(points));
+    if (typeof profileBonus === "boolean") metaPayload.jeyclub_profile_bonus = profileBonus;
+    if (Array.isArray(reviews)) metaPayload.jeyclub_reviews = reviews;
+
+    const { data, error } = await sb.auth.updateUser({ data: metaPayload });
+    if (error) {
+      console.warn("Error guardando datos de JeyClub en Auth:", error);
+      return false;
+    }
+    if (data && data.user) {
+      state.user = data.user;
+    }
+
+    if (state.profile && Object.prototype.hasOwnProperty.call(state.profile, "jeyclub_points")) {
+      const dbUpdate = {};
+      if (typeof points === "number") dbUpdate.jeyclub_points = metaPayload.jeyclub_points;
+      if (typeof profileBonus === "boolean") dbUpdate.jeyclub_profile_bonus = profileBonus;
+      if (Object.keys(dbUpdate).length > 0) {
+        const { error: dbErr } = await sb.from("profiles").update(dbUpdate).eq("id", state.user.id);
+        if (!dbErr) {
+          state.profile = { ...state.profile, ...dbUpdate };
+        }
+      }
+    }
+    return true;
+  }
+
+  function renderJeyClubLevelsTableHTML(userPoints = 0, isMember = false) {
+    const status = getJeyClubStatus(userPoints);
+    return `
+      <div class="overflow-x-auto rounded-2xl border border-neutral-200 bg-white shadow-xs">
+        <table class="w-full text-left border-collapse min-w-[580px]">
+          <thead>
+            <tr class="bg-[#111111] text-white font-heading uppercase text-[11px] tracking-wider">
+              <th class="py-3.5 px-5">Nivel</th>
+              <th class="py-3.5 px-5">Puntos Necesarios</th>
+              <th class="py-3.5 px-5">Beneficios Principales</th>
+              <th class="py-3.5 px-5 text-right">Tu Estado</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-neutral-200 text-xs sm:text-sm">
+            ${JEYCLUB_LEVELS.map(lvl => {
+              const isCurrent = isMember && status.current.level === lvl.level;
+              const isUnlocked = isMember && userPoints >= lvl.min;
+              const missing = Math.max(0, lvl.min - userPoints);
+              return `
+                <tr class="${isCurrent ? "bg-amber-50/80" : "hover:bg-neutral-50"} transition">
+                  <td class="py-4 px-5 font-heading font-black text-neutral-900">
+                    <span class="inline-flex items-center gap-2">
+                      <span class="w-2.5 h-2.5 rounded-full ${lvl.dotClass}"></span>
+                      ${lvl.title}
+                    </span>
+                  </td>
+                  <td class="py-4 px-5 font-bold text-neutral-800 whitespace-nowrap">${lvl.rangeLabel}</td>
+                  <td class="py-4 px-5 text-neutral-600">${lvl.benefit}</td>
+                  <td class="py-4 px-5 text-right whitespace-nowrap">
+                    ${isCurrent ? `
+                      <span class="inline-flex items-center gap-1.5 text-[11px] font-black bg-[#c5a059] text-black px-3 py-1 rounded-full uppercase">
+                        Tu Nivel Actual
+                      </span>
+                    ` : isUnlocked ? `
+                      <span class="inline-flex items-center gap-1 text-[11px] font-bold bg-green-100 text-green-800 px-3 py-1 rounded-full">
+                        Desbloqueado
+                      </span>
+                    ` : `
+                      <span class="inline-flex items-center text-[11px] font-bold bg-neutral-100 text-neutral-600 px-3 py-1 rounded-full">
+                        ${isMember ? `Faltan ${missing.toLocaleString("es-PE")} pts` : `${lvl.min.toLocaleString("es-PE")} pts`}
+                      </span>
+                    `}
+                  </td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
       </div>
     `;
-    document.body.insertAdjacentHTML("beforeend", modalHTML);
-
-    const modal = document.getElementById("account-modal");
-    modal.addEventListener("click", (e) => {
-      if (e.target === modal) closeAccountModal();
-    });
   }
 
-  window.openAccountModal = function(initialTab = null) {
-    ensureAccountModal();
-    const modal = document.getElementById("account-modal");
-    if (!modal) return;
+  function initJeyClubPage() {
+    renderJeyClubPage();
+    initIcons();
+  }
 
-    if (state.user) {
-      state.accountTab = initialTab && ["orders", "favorites", "profile", "security"].includes(initialTab)
-        ? initialTab
-        : "orders";
-    } else {
-      state.authTab = initialTab && ["login", "register", "reset"].includes(initialTab)
-        ? initialTab
-        : "login";
+  function renderJeyClubPage() {
+    const box = document.getElementById("jeyclub-member-box");
+    const tbody = document.getElementById("jeyclub-levels-table-body");
+    const isMember = Boolean(state.user);
+    const pts = getUserJeyClubPoints();
+    const status = getJeyClubStatus(pts);
+
+    if (tbody) {
+      tbody.querySelectorAll("tr[data-level]").forEach(row => {
+        const lvlNum = Number(row.getAttribute("data-level"));
+        const lvlObj = JEYCLUB_LEVELS.find(l => l.level === lvlNum);
+        const cell = row.querySelector(".level-status-cell");
+        const isCurrent = isMember && status.current.level === lvlNum;
+        const isUnlocked = isMember && lvlObj && pts >= lvlObj.min;
+        row.classList.toggle("bg-amber-50/70", isCurrent);
+        if (cell && lvlObj) {
+          if (isCurrent) {
+            cell.innerHTML = `<span class="text-xs font-black bg-[#c5a059] text-black px-3 py-1 rounded-full uppercase">Tu Nivel Actual</span>`;
+          } else if (isUnlocked) {
+            cell.innerHTML = `<span class="text-xs font-bold bg-green-100 text-green-800 px-3 py-1 rounded-full">Desbloqueado</span>`;
+          } else if (isMember) {
+            const missing = Math.max(0, lvlObj.min - pts);
+            cell.innerHTML = `<span class="text-xs font-bold bg-neutral-100 text-neutral-700 px-3 py-1 rounded-full">Faltan ${missing.toLocaleString("es-PE")} pts</span>`;
+          } else {
+            cell.innerHTML = `<span class="text-xs font-bold bg-neutral-100 text-neutral-700 px-3 py-1 rounded-full">${lvlObj.min === 1 ? "Inicial" : lvlNum === 4 ? "Élite" : `${lvlObj.min.toLocaleString("es-PE")} pts`}</span>`;
+          }
+        }
+      });
     }
 
-    renderAccountModalContent();
-    modal.classList.remove("hidden");
-    modal.classList.add("flex");
-    document.body.style.overflow = "hidden";
+    if (!box) return;
+
+    if (isMember) {
+      const displayName = state.profile?.full_name || state.user.user_metadata?.full_name || state.user.email.split("@")[0];
+      const bonusDone = hasJeyClubProfileBonus();
+      box.innerHTML = `
+        <div class="space-y-5">
+          <div class="flex items-center justify-between gap-3 border-b border-neutral-200 pb-4">
+            <div>
+              <span class="text-[11px] font-black uppercase tracking-widest text-amber-700 block">Membresía Activa</span>
+              <h3 class="font-heading font-black text-xl text-neutral-900 mt-0.5">Hola, ${displayName}</h3>
+            </div>
+            <span class="text-xs font-black bg-[#c5a059] text-black px-3.5 py-1.5 rounded-full uppercase shadow-xs">
+              ${status.current.title}
+            </span>
+          </div>
+
+          <div class="bg-[#111111] text-white rounded-2xl p-5">
+            <div class="flex items-end justify-between gap-4">
+              <div>
+                <span class="text-[11px] uppercase tracking-widest text-neutral-400 font-bold block">Tus Puntos JeyClub</span>
+                <span class="jeydixon-heavy text-4xl text-[#c5a059]">${pts.toLocaleString("es-PE")} <span class="text-lg text-white">PTS</span></span>
+              </div>
+              <div class="text-right text-xs text-neutral-300">
+                ${status.nextLevel
+                  ? `Faltan <strong class="text-white">${status.pointsToNext.toLocaleString("es-PE")} pts</strong><br/>para ${status.nextLevel.title}`
+                  : `<strong class="text-[#c5a059]">Nivel Máximo Alcanzado</strong>`}
+              </div>
+            </div>
+            <div class="mt-4 w-full h-2.5 bg-neutral-800 rounded-full overflow-hidden">
+              <div class="h-full bg-[#c5a059] rounded-full transition-all duration-500" style="width: ${status.progressPct}%"></div>
+            </div>
+            <p class="mt-3 text-xs text-neutral-300 leading-relaxed">
+              <strong class="text-white">Beneficio activo:</strong> ${status.current.benefit}
+            </p>
+          </div>
+
+          ${!bonusDone ? `
+            <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3">
+              <p class="text-xs text-amber-950 font-medium">
+                Completa tu perfil (nombre, teléfono y ciudad) y gana <strong>+100 puntos gratis</strong>.
+              </p>
+              <a href="account.html?tab=profile" class="btn-jeydixon-black py-2 px-3.5 text-[11px] whitespace-nowrap">Completar</a>
+            </div>
+          ` : `
+            <div class="p-3.5 rounded-2xl bg-green-50 border border-green-200 text-xs text-green-800 font-semibold flex items-center gap-2">
+              <i data-lucide="check-circle" class="w-4 h-4 flex-shrink-0"></i>
+              <span>Bono de bienvenida (+300) y perfil completo (+100) acreditados.</span>
+            </div>
+          `}
+
+          <div class="flex flex-col sm:flex-row gap-3 pt-1">
+            <a href="account.html?tab=jeyclub" class="flex-1 btn-jeydixon-black text-center text-xs uppercase tracking-wider font-black py-3.5">
+              Ver Mi Perfil y Puntos
+            </a>
+            <a href="index.html#seccion-catalogo" class="flex-1 btn-jeydixon-outline text-center text-xs font-bold py-3.5">
+              Comprar y Sumar Puntos
+            </a>
+          </div>
+        </div>
+      `;
+    } else {
+      box.innerHTML = `
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <span class="text-[11px] font-black uppercase tracking-widest text-amber-700 block">Registro Oficial Perú</span>
+              <h3 class="font-heading font-black text-xl sm:text-2xl text-neutral-900">ÚNETE GRATIS A JEYCLUB</h3>
+            </div>
+            <span class="text-[11px] font-black bg-[#c5a059] text-black px-3 py-1 rounded-full">+300 PTS</span>
+          </div>
+
+          <div id="jeyclub-auth-feedback" class="hidden mb-4 p-3 rounded-xl text-xs font-semibold"></div>
+
+          <form onsubmit="submitJeyClubJoinForm(event)" class="space-y-3">
+            <div>
+              <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-700 mb-1">Nombre completo</label>
+              <input id="jc-name" type="text" required placeholder="Ej. Carlos Mendoza" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-700 mb-1">Celular (opcional +100 pts)</label>
+                <input id="jc-phone" type="tel" placeholder="987 654 321" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-700 mb-1">Ciudad en Perú</label>
+                <input id="jc-city" type="text" value="Lima" required class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-700 mb-1">Correo electrónico</label>
+              <input id="jc-email" type="email" required placeholder="tu@correo.com" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-700 mb-1">Contraseña (mín. 6 caracteres)</label>
+              <input id="jc-password" type="password" required minlength="6" placeholder="••••••••" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+            </div>
+            <label class="flex items-start gap-2.5 text-[11px] text-neutral-600 pt-1 cursor-pointer">
+              <input id="jc-adult-check" type="checkbox" required class="mt-0.5 accent-black rounded" />
+              <span>Confirmo que tengo al menos <strong>18 años</strong>, resido legalmente en <strong>Perú</strong> y acepto los términos gratuitos de JeyClub.</span>
+            </label>
+            <button id="jc-submit-btn" type="submit" class="w-full btn-jeydixon-black py-3.5 text-xs uppercase tracking-wider font-black shadow-lg">
+              Crear Mi Cuenta JeyClub (+300 pts)
+            </button>
+          </form>
+
+          <p class="mt-4 text-center text-xs text-neutral-600">
+            ¿Ya tienes cuenta en Jeydixon? <a href="account.html" class="font-bold text-black underline">Inicia sesión aquí</a>
+          </p>
+        </div>
+      `;
+    }
+  }
+
+  window.submitJeyClubJoinForm = async function(e) {
+    e.preventDefault();
+    if (!sb) return;
+    const fullName = document.getElementById("jc-name").value.trim();
+    const phone = document.getElementById("jc-phone").value.trim();
+    const city = document.getElementById("jc-city").value.trim() || "Lima";
+    const email = document.getElementById("jc-email").value.trim();
+    const password = document.getElementById("jc-password").value;
+    const isAdult = document.getElementById("jc-adult-check")?.checked;
+
+    if (!isAdult) {
+      showAuthFeedback("Debes confirmar que tienes al menos 18 años y resides en Perú.", true, "jeyclub-auth-feedback");
+      return;
+    }
+
+    const completeProfile = Boolean(fullName && phone && city);
+    const startingPoints = completeProfile ? 400 : 300;
+    const btn = document.getElementById("jc-submit-btn");
+    if (btn) { btn.disabled = true; btn.textContent = "Activando tu membresía..."; }
+
+    const { data, error } = await sb.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          full_name: fullName,
+          phone,
+          city,
+          jeyclub_points: startingPoints,
+          jeyclub_profile_bonus: completeProfile,
+          jeyclub_reviews: []
+        },
+        emailRedirectTo: new URL("jeyclub.html", window.location.href).href
+      }
+    });
+
+    if (btn) { btn.disabled = false; btn.textContent = "Crear Mi Cuenta JeyClub (+300 pts)"; }
+
+    if (error) {
+      showAuthFeedback(error.message || "No se pudo completar el registro.", true, "jeyclub-auth-feedback");
+      return;
+    }
+
+    if (data && data.session && data.user) {
+      await handleSignedInUser(data.user);
+      showToast(`¡Bienvenido a JeyClub! Empezaste con ${startingPoints} puntos.`);
+      renderJeyClubPage();
+      initIcons();
+    } else {
+      showAuthFeedback("¡Registro exitoso! Revisa tu correo para activar tu membresía JeyClub.", false, "jeyclub-auth-feedback");
+    }
+  };
+
+  function renderProductReviewBox(productId) {
+    const box = document.getElementById("pd-review-box");
+    if (!box || !productId) return;
+    const reviews = getUserJeyClubReviews();
+    const existing = reviews.find(r => r.productId === productId);
+
+    if (!state.user) {
+      box.innerHTML = `
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <span class="inline-flex items-center gap-1.5 text-[10px] font-black bg-[#c5a059] text-black px-2.5 py-0.5 rounded-full uppercase">JeyClub · +50 Puntos</span>
+            <h3 class="font-heading font-black text-base text-neutral-900 mt-1.5">Opina sobre este producto</h3>
+            <p class="text-xs text-neutral-600 mt-1">Inicia sesión con tu cuenta gratuita de JeyClub y gana <strong>+50 pts</strong> al publicar tu reseña.</p>
+          </div>
+          <a href="jeyclub.html" class="btn-jeydixon-black py-2 px-4 text-[11px] whitespace-nowrap">Unirse / Entrar</a>
+        </div>
+      `;
+      return;
+    }
+
+    if (existing) {
+      box.innerHTML = `
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <span class="inline-flex items-center gap-1.5 text-[10px] font-black bg-green-100 text-green-800 px-2.5 py-0.5 rounded-full uppercase">Reseña Publicada · +50 pts abonados</span>
+            <span class="text-xs font-bold text-amber-600">${"★".repeat(existing.rating || 5)}</span>
+          </div>
+          <p class="text-xs text-neutral-700 italic bg-neutral-50 p-3 rounded-xl border border-neutral-200">"${escapeHTML(existing.comment)}"</p>
+        </div>
+      `;
+      return;
+    }
+
+    box.innerHTML = `
+      <div>
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <h3 class="font-heading font-black text-base text-neutral-900 uppercase tracking-tight">Tu Reseña JeyClub</h3>
+          <span class="text-[11px] font-black bg-[#c5a059] text-black px-2.5 py-0.5 rounded-full">+50 PTS</span>
+        </div>
+        <form onsubmit="submitProductReview(event, '${productId}')" class="space-y-2.5">
+          <div class="flex items-center gap-3">
+            <label class="text-xs font-bold text-neutral-700">Calificación:</label>
+            <select id="pd-review-rating" class="px-3 py-1.5 rounded-lg border border-neutral-300 text-xs font-bold focus:outline-none focus:border-black">
+              <option value="5">5 estrellas — Excelente</option>
+              <option value="4">4 estrellas — Muy bueno</option>
+              <option value="3">3 estrellas — Bueno</option>
+            </select>
+          </div>
+          <textarea id="pd-review-text" rows="2" required minlength="6" placeholder="Cuéntanos qué te pareció este producto para sumar +50 puntos..." class="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-xs focus:outline-none focus:border-black"></textarea>
+          <button type="submit" class="btn-jeydixon-black py-2.5 px-5 text-xs uppercase tracking-wider font-black">
+            Enviar Reseña (+50 pts)
+          </button>
+        </form>
+      </div>
+    `;
+  }
+  window.renderProductReviewBox = renderProductReviewBox;
+
+  window.submitProductReview = async function(e, productId) {
+    e.preventDefault();
+    if (!sb || !state.user) return;
+    const rating = Number(document.getElementById("pd-review-rating")?.value || 5);
+    const comment = document.getElementById("pd-review-text")?.value.trim();
+    if (!comment) return;
+
+    const reviews = getUserJeyClubReviews();
+    if (reviews.some(r => r.productId === productId)) return;
+
+    const nextReviews = [...reviews, { productId, rating, comment, createdAt: new Date().toISOString() }];
+    const nextPoints = getUserJeyClubPoints() + 50;
+    const ok = await saveJeyClubDataToSupabase({ points: nextPoints, reviews: nextReviews });
+    if (ok) {
+      updateHeaderAuthUI();
+      renderProductReviewBox(productId);
+      initIcons();
+      showToast("¡Gracias por tu reseña! Ganaste +50 pts en JeyClub.");
+    }
+  };
+
+  // ========================================================
+  // DASHBOARD ADMINISTRADOR INTEGRADO (ACCESO EXCLUSIVO)
+  // ========================================================
+  function initAdminDashboardPage() {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get("tab");
+    if (tabParam && ["overview", "orders", "customers", "catalog", "promos", "security"].includes(tabParam)) {
+      state.adminTab = tabParam;
+    }
+    renderAdminDashboard();
+    initIcons();
+  }
+
+  window.approveAdminOrder = async function(orderId) {
+    if (!sb || !isCurrentUserAdmin() || !orderId) return;
+    const ord = state.adminOrders.find(o => o.id === orderId);
+    const pendingPts = Number(ord?.points_earned || calculateJeyClubPointsForPurchase(ord?.total || 0));
+
+    // 1. Intentar vía función RPC atómica (actualiza pedido a 'Aprobado' y acredita puntos en Postgres)
+    const { data: rpcData, error: rpcErr } = await sb.rpc("admin_approve_order", { target_order_id: orderId });
+    if (!rpcErr && rpcData) {
+      if (ord) {
+        ord.status = "Aprobado";
+        ord.points_awarded = true;
+      }
+      await loadAdminDashboardData();
+      renderAdminDashboard();
+      initIcons();
+      const added = Number(rpcData.points_added ?? pendingPts);
+      showToast(added > 0
+        ? `¡Pedido confirmado como Aprobado! +${added} pts JeyClub sumados al cliente.`
+        : "¡Pedido confirmado como Aprobado!");
+      return;
+    }
+
+    // 2. Fallback si aún no se ejecutó el nuevo supabase-schema.sql
+    const { error: updErr } = await sb
+      .from("orders")
+      .update({ status: "Aprobado" })
+      .eq("id", orderId);
+
+    if (updErr) {
+      showToast("No se pudo aprobar el pedido: ejecuta el archivo supabase-schema.sql actualizado en Supabase.");
+      return;
+    }
+
+    if (ord && !ord.points_awarded && ord.user_id && pendingPts > 0) {
+      const custProf = state.adminProfiles.find(p => p.id === ord.user_id);
+      if (custProf) {
+        const nextPts = Number(custProf.jeyclub_points ?? 300) + pendingPts;
+        await sb.from("profiles").update({ jeyclub_points: nextPts }).eq("id", ord.user_id);
+      }
+      ord.points_awarded = true;
+    }
+    if (ord) ord.status = "Aprobado";
+    await loadAdminDashboardData();
+    renderAdminDashboard();
+    initIcons();
+    showToast(`Pedido confirmado como Aprobado (+${pendingPts} pts JeyClub).`);
+  };
+
+  window.openAdminProductForm = function(productId = null) {
+    if (!isCurrentUserAdmin()) return;
+    state.editingProductId = productId;
+    state.showProductForm = true;
+    state.adminTab = "catalog";
+    renderAdminDashboard();
     initIcons();
   };
 
-  window.closeAccountModal = function() {
-    const modal = document.getElementById("account-modal");
-    if (!modal) return;
-    modal.classList.add("hidden");
-    modal.classList.remove("flex");
-    document.body.style.overflow = "auto";
+  window.closeAdminProductForm = function() {
+    state.showProductForm = false;
+    state.editingProductId = null;
+    renderAdminDashboard();
+    initIcons();
   };
+
+  window.submitAdminProductForm = async function(e) {
+    e.preventDefault();
+    if (!isCurrentUserAdmin()) return;
+
+    const existing = state.editingProductId ? PRODUCTS.find(p => p.id === state.editingProductId) : null;
+    const category = document.getElementById("adm-prod-category")?.value || "Zapatos";
+    const categorySlug = category === "Ropa" ? "ropa" : category === "Perfumes" ? "perfumes" : "zapatos";
+    const id = existing
+      ? existing.id
+      : `custom-${categorySlug}-${Date.now().toString(36)}`;
+    const name = document.getElementById("adm-prod-name")?.value.trim() || "Producto Nuevo";
+    const sku = (document.getElementById("adm-prod-sku")?.value.trim() || `JX-${id.toUpperCase()}`).toUpperCase();
+    const brand = document.getElementById("adm-prod-brand")?.value.trim() || "Jeydixon";
+    const subCategory = document.getElementById("adm-prod-subcategory")?.value.trim() || "Colección Oficial";
+    const price = parseFloat(document.getElementById("adm-prod-price")?.value || "0");
+    const origRaw = document.getElementById("adm-prod-orig-price")?.value.trim();
+    const originalPrice = origRaw ? parseFloat(origRaw) : null;
+    const stock = Math.max(0, parseInt(document.getElementById("adm-prod-stock")?.value || "0", 10) || 0);
+    const badge = document.getElementById("adm-prod-badge")?.value.trim() || "Nuevo";
+    const image = document.getElementById("adm-prod-image")?.value.trim() || "";
+    const hoverImage = document.getElementById("adm-prod-hover-image")?.value.trim() || image;
+    const sizesStr = document.getElementById("adm-prod-sizes")?.value.trim() || "Única";
+    const sizes = sizesStr.split(",").map(s => s.trim()).filter(Boolean);
+    const subtitle = document.getElementById("adm-prod-subtitle")?.value.trim() || "Edición Oficial Jeydixon Perú";
+    const description = document.getElementById("adm-prod-desc")?.value.trim() || subtitle;
+
+    if (!Number.isFinite(price) || price <= 0 || !image) {
+      showToast("Completa un precio válido y la URL de imagen principal.");
+      return;
+    }
+
+    const row = {
+      id,
+      sku,
+      name,
+      brand,
+      category,
+      category_slug: categorySlug,
+      sub_category: subCategory,
+      gender: existing?.gender || "Unisex",
+      subtitle,
+      badge,
+      badge_color: existing?.badgeColor || "bg-black text-white",
+      price,
+      original_price: originalPrice && originalPrice > price ? originalPrice : null,
+      stock,
+      sizes: sizes.length > 0 ? sizes : ["Única"],
+      colors: existing?.colors || [{ name: "Estándar", hex: "#111111" }],
+      image,
+      hover_image: hoverImage,
+      description,
+      is_deleted: false,
+      updated_at: new Date().toISOString()
+    };
+
+    let localRows = [];
+    try { localRows = JSON.parse(localStorage.getItem("jeydixon_custom_catalog") || "[]"); } catch { localRows = []; }
+    const lIdx = localRows.findIndex(r => r.id === id);
+    if (lIdx >= 0) localRows[lIdx] = row;
+    else localRows.push(row);
+    localStorage.setItem("jeydixon_custom_catalog", JSON.stringify(localRows));
+
+    if (sb && state.storeProductsReady) {
+      const { error } = await sb.from("store_products").upsert(row, { onConflict: "id" });
+      if (error) {
+        const code = error.code || "";
+        if (code === "42P01" || code === "PGRST205") state.storeProductsReady = false;
+      }
+    }
+
+    await loadStoreCatalog();
+    state.showProductForm = false;
+    state.editingProductId = null;
+    renderAdminDashboard();
+    initIcons();
+    showToast(existing ? `Producto "${name}" actualizado.` : `Producto "${name}" agregado al catálogo.`);
+  };
+
+  window.deleteAdminProduct = async function(productId) {
+    if (!isCurrentUserAdmin() || !productId) return;
+    const prod = PRODUCTS.find(p => p.id === productId);
+    const row = {
+      id: productId,
+      sku: prod?.sku || productId,
+      name: prod?.name || "Eliminado",
+      price: Number(prod?.price || 0),
+      stock: 0,
+      is_deleted: true,
+      updated_at: new Date().toISOString()
+    };
+
+    let localRows = [];
+    try { localRows = JSON.parse(localStorage.getItem("jeydixon_custom_catalog") || "[]"); } catch { localRows = []; }
+    const lIdx = localRows.findIndex(r => r.id === productId);
+    if (lIdx >= 0) localRows[lIdx] = { ...localRows[lIdx], ...row };
+    else localRows.push(row);
+    localStorage.setItem("jeydixon_custom_catalog", JSON.stringify(localRows));
+
+    if (sb && state.storeProductsReady) {
+      await sb.from("store_products").upsert(row, { onConflict: "id" });
+    }
+
+    await loadStoreCatalog();
+    renderAdminDashboard();
+    initIcons();
+    showToast("Producto ocultado/eliminado del catálogo.");
+  };
+
+  window.generateRandomGiftCode = function() {
+    const type = document.getElementById("adm-promo-type")?.value || "giftcard";
+    const prefix = type === "giftcard" ? "JX-GIFT" : "JX-VIP";
+    const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
+    const input = document.getElementById("adm-promo-code");
+    if (input) input.value = `${prefix}-${rand}`;
+  };
+
+  window.submitAdminPromoForm = async function(e) {
+    e.preventDefault();
+    if (!isCurrentUserAdmin()) return;
+    const promoType = document.getElementById("adm-promo-type")?.value === "giftcard" ? "giftcard" : "coupon";
+    const code = (document.getElementById("adm-promo-code")?.value || "").trim().toUpperCase().replace(/\s+/g, "");
+    const discountType = document.getElementById("adm-promo-dtype")?.value === "percent" ? "percent" : "fixed_pen";
+    const discountValue = parseFloat(document.getElementById("adm-promo-value")?.value || "0");
+    const minSubtotalPen = Math.max(0, parseFloat(document.getElementById("adm-promo-min")?.value || "0") || 0);
+    const recipientName = document.getElementById("adm-promo-recipient")?.value.trim() || "";
+    const note = document.getElementById("adm-promo-note")?.value.trim() || "";
+
+    if (!code || !Number.isFinite(discountValue) || discountValue <= 0) {
+      showToast("Ingresa un código y monto válido.");
+      return;
+    }
+
+    const row = {
+      code,
+      promo_type: promoType,
+      discount_type: discountType,
+      discount_value: discountValue,
+      min_subtotal_pen: promoType === "giftcard" ? 0 : minSubtotalPen,
+      recipient_name: recipientName,
+      note: note || (promoType === "giftcard" ? `Tarjeta de Regalo S/ ${discountValue.toFixed(2)}` : `Cupón ${code}`),
+      active: true,
+      created_at: new Date().toISOString()
+    };
+
+    let localPromos = [];
+    try { localPromos = JSON.parse(localStorage.getItem("jeydixon_custom_promotions") || "[]"); } catch { localPromos = []; }
+    const idx = localPromos.findIndex(p => p.code === code);
+    if (idx >= 0) localPromos[idx] = row;
+    else localPromos.unshift(row);
+    localStorage.setItem("jeydixon_custom_promotions", JSON.stringify(localPromos));
+
+    if (sb && state.storePromotionsReady) {
+      const { error } = await sb.from("store_promotions").upsert(row, { onConflict: "code" });
+      if (error && (error.code === "42P01" || error.code === "PGRST205")) {
+        state.storePromotionsReady = false;
+      }
+    }
+
+    await loadStorePromotions();
+    renderAdminDashboard();
+    initIcons();
+    showToast(`${promoType === "giftcard" ? "Tarjeta de Regalo" : "Cupón"} "${code}" creado y activo.`);
+  };
+
+  window.toggleAdminPromo = async function(code) {
+    if (!isCurrentUserAdmin() || !code) return;
+    const target = state.promotions.find(p => p.code === code);
+    if (!target) return;
+    const nextActive = target.active === false;
+
+    let localPromos = [];
+    try { localPromos = JSON.parse(localStorage.getItem("jeydixon_custom_promotions") || "[]"); } catch { localPromos = []; }
+    const updatedRow = { ...target, active: nextActive };
+    const idx = localPromos.findIndex(p => p.code === code);
+    if (idx >= 0) localPromos[idx] = updatedRow;
+    else localPromos.push(updatedRow);
+    localStorage.setItem("jeydixon_custom_promotions", JSON.stringify(localPromos));
+
+    if (sb && state.storePromotionsReady) {
+      await sb.from("store_promotions").upsert(updatedRow, { onConflict: "code" });
+    }
+
+    await loadStorePromotions();
+    renderAdminDashboard();
+    initIcons();
+    showToast(`Código ${code} ${nextActive ? "activado" : "pausado"}.`);
+  };
+
+  window.deleteAdminPromo = async function(code) {
+    if (!isCurrentUserAdmin() || !code) return;
+    let localPromos = [];
+    try { localPromos = JSON.parse(localStorage.getItem("jeydixon_custom_promotions") || "[]"); } catch { localPromos = []; }
+    const idx = localPromos.findIndex(p => p.code === code);
+    const delObj = { code, promo_type: "coupon", discount_type: "fixed_pen", discount_value: 1, active: false, _deleted: true };
+    if (idx >= 0) localPromos[idx] = { ...localPromos[idx], ...delObj };
+    else localPromos.push(delObj);
+    localStorage.setItem("jeydixon_custom_promotions", JSON.stringify(localPromos));
+
+    if (sb && state.storePromotionsReady) {
+      await sb.from("store_promotions").delete().eq("code", code);
+    }
+
+    await loadStorePromotions();
+    renderAdminDashboard();
+    initIcons();
+    showToast(`Código ${code} eliminado.`);
+  };
+
+  window.switchAdminTab = function(tab) {
+    state.adminTab = tab;
+    renderAdminDashboard();
+    initIcons();
+  };
+
+  window.setAdminOrdersFilter = function(status) {
+    state.adminOrdersFilter = status || "ALL";
+    renderAdminDashboard();
+    initIcons();
+  };
+
+  async function loadAdminDashboardData() {
+    if (!sb || !isCurrentUserAdmin()) return;
+    state.adminLoading = true;
+    state.adminDataError = "";
+    try {
+      const [ordersRes, itemsRes, profilesRes] = await Promise.all([
+        sb.from("orders").select("*").order("created_at", { ascending: false }),
+        sb.from("order_items").select("*"),
+        sb.from("profiles").select("*").order("created_at", { ascending: false })
+      ]);
+
+      if (ordersRes.error) {
+        state.adminDataError = ordersRes.error.message || "Error consultando pedidos en Supabase.";
+      } else {
+        const itemsByOrder = {};
+        (itemsRes.data || []).forEach(it => {
+          if (!itemsByOrder[it.order_id]) itemsByOrder[it.order_id] = [];
+          itemsByOrder[it.order_id].push(it);
+        });
+        state.adminOrders = (ordersRes.data || []).map(ord => ({
+          ...ord,
+          items: itemsByOrder[ord.id] || []
+        }));
+      }
+
+      if (!profilesRes.error) {
+        state.adminProfiles = profilesRes.data || [];
+      }
+    } catch (err) {
+      state.adminDataError = err.message || "No se pudo cargar la información administrativa.";
+    } finally {
+      state.adminLoading = false;
+    }
+  }
+
+  window.refreshAdminDashboard = async function() {
+    if (!isCurrentUserAdmin()) return;
+    await loadStoreSettings();
+    await loadAdminDashboardData();
+    renderAdminDashboard();
+    initIcons();
+    showToast("Datos del Dashboard actualizados.");
+  };
+
+  window.updateAdminOrderStatus = async function(orderId, newStatus) {
+    if (!sb || !isCurrentUserAdmin() || !orderId || !newStatus) return;
+    if (newStatus === "Aprobado") {
+      return window.approveAdminOrder(orderId);
+    }
+    const { error } = await sb
+      .from("orders")
+      .update({ status: newStatus })
+      .eq("id", orderId);
+
+    if (error) {
+      showToast("No se pudo actualizar el pedido (revisa políticas RLS de admin en supabase-schema.sql).");
+      return;
+    }
+    const target = state.adminOrders.find(o => o.id === orderId);
+    if (target) target.status = newStatus;
+    showToast(`Pedido actualizado a "${newStatus}".`);
+    renderAdminDashboard();
+    initIcons();
+  };
+
+  window.submitAdminLoginForm = async function(e) {
+    e.preventDefault();
+    if (!sb) return;
+    const email = (document.getElementById("admin-login-email")?.value || "").trim().toLowerCase();
+    const password = document.getElementById("admin-login-password")?.value || "";
+    const feedback = document.getElementById("admin-login-feedback");
+    const btn = document.getElementById("admin-login-submit");
+
+    const showErr = msg => {
+      if (!feedback) return;
+      feedback.className = "mb-4 p-3.5 rounded-xl text-xs font-semibold bg-red-50 text-red-700 border border-red-200 block";
+      feedback.textContent = msg;
+    };
+
+    if (!ADMIN_EMAILS.includes(email)) {
+      showErr("Acceso denegado: este correo no está autorizado como Administrador.");
+      return;
+    }
+
+    if (btn) { btn.disabled = true; btn.textContent = "Verificando seguridad..."; }
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (btn) { btn.disabled = false; btn.textContent = "Entrar al Dashboard Admin"; }
+
+    if (error) {
+      showErr("Credenciales incorrectas o cuenta no verificada.");
+      return;
+    }
+
+    if (!data?.user || !ADMIN_EMAILS.includes((data.user.email || "").toLowerCase())) {
+      await sb.auth.signOut();
+      showErr("Acceso bloqueado: usuario sin permisos de administrador.");
+      return;
+    }
+
+    await handleSignedInUser(data.user);
+    showToast("Sesión de Administrador verificada correctamente.");
+    renderAdminDashboard();
+    initIcons();
+  };
+
+  function renderAdminDashboard() {
+    const root = document.getElementById("admin-dashboard-root");
+    if (!root) return;
+
+    // 1. No autenticado -> Puerta exclusiva para Administrador
+    if (!state.user) {
+      root.innerHTML = `
+        <div class="max-w-md mx-auto bg-white rounded-3xl border border-neutral-200 shadow-xl p-7 sm:p-9 my-6">
+          <div class="text-center mb-6">
+            <div class="w-14 h-14 bg-[#111111] text-[#c5a059] rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-md">
+              <i data-lucide="lock" class="w-7 h-7"></i>
+            </div>
+            <span class="inline-block text-[10px] font-black uppercase tracking-widest bg-amber-100 text-amber-900 px-3 py-0.5 rounded-full">Solo Personal Autorizado</span>
+            <h1 class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-2">DASHBOARD ADMIN</h1>
+            <p class="text-xs text-neutral-500 mt-1">Ingresa con tu cuenta única de administrador verificada por Supabase Auth & RLS.</p>
+          </div>
+
+          <div id="admin-login-feedback" class="hidden"></div>
+
+          <form onsubmit="submitAdminLoginForm(event)" class="space-y-4">
+            <div>
+              <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Correo Administrador</label>
+              <input id="admin-login-email" type="email" required autocomplete="username" placeholder="correo-administrador@dominio.com" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+            </div>
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label class="text-xs font-bold uppercase tracking-wider text-neutral-700">Contraseña</label>
+                <button type="button" onclick="togglePasswordVisibility('admin-login-password', this)" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Mostrar</button>
+              </div>
+              <input id="admin-login-password" type="password" required autocomplete="current-password" placeholder="••••••••" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+            </div>
+            <button id="admin-login-submit" type="submit" class="w-full btn-jeydixon-black py-3.5 text-xs uppercase tracking-wider font-black shadow-lg">
+              Entrar al Dashboard Admin
+            </button>
+          </form>
+
+          <div class="mt-6 pt-4 border-t border-neutral-100 text-center text-[11px] text-neutral-500">
+            Cualquier cuenta de cliente normal será rechazada automáticamente.
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // 2. Autenticado como cliente normal -> Bloqueo estricto 403
+    if (!isCurrentUserAdmin()) {
+      root.innerHTML = `
+        <div class="max-w-lg mx-auto bg-white rounded-3xl border border-red-200 shadow-lg p-8 sm:p-10 text-center my-8">
+          <div class="w-16 h-16 bg-red-50 text-red-600 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-red-200">
+            <i data-lucide="shield-alert" class="w-8 h-8"></i>
+          </div>
+          <span class="inline-block text-[10px] font-black uppercase tracking-widest bg-red-100 text-red-800 px-3 py-1 rounded-full">Error 403 · Acceso Bloqueado</span>
+          <h1 class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-3">SOLO EL ADMINISTRADOR PUEDE ENTRAR</h1>
+          <p class="text-xs sm:text-sm text-neutral-600 mt-2 leading-relaxed">
+            La cuenta conectada (<strong>${escapeHTML(state.user.email)}</strong>) es una cuenta de cliente y no tiene privilegios administrativos. Tanto la interfaz como Supabase RLS bloquean este acceso.
+          </p>
+          <div class="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
+            <a href="index.html" class="btn-jeydixon-black text-xs py-3 px-6 uppercase tracking-wider font-black">Volver a la Tienda</a>
+            <a href="account.html" class="btn-jeydixon-outline text-xs py-3 px-6 font-bold">Ir a Mi Perfil</a>
+            <button type="button" onclick="logoutUser()" class="text-xs font-bold text-red-600 hover:underline px-4 py-2">Cerrar Sesión</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // 3. Autenticado como Administrador verificado
+    const totalRevenuePen = state.adminOrders.reduce((s, o) => s + Number(o.total || 0), 0);
+    const pendingOrdersCount = state.adminOrders.filter(o => (o.status || "Pendiente") === "Pendiente").length;
+    const lowStockCount = PRODUCTS.filter(p => (p.stock || 0) <= 10).length;
+    const tabs = [
+      { id: "overview", label: "Resumen y Tipo de Cambio", icon: "layout-dashboard" },
+      { id: "orders", label: `Pedidos (${pendingOrdersCount} Pend.)`, icon: "package" },
+      { id: "catalog", label: `Productos (${PRODUCTS.length})`, icon: "tag" },
+      { id: "promos", label: `Tarjetas y Cupones (${state.promotions.length})`, icon: "gift" },
+      { id: "customers", label: `Clientes (${state.adminProfiles.length})`, icon: "users" },
+      { id: "security", label: "Seguridad y Puertos", icon: "shield-check" }
+    ];
+
+    const filteredOrders = state.adminOrdersFilter === "ALL"
+      ? state.adminOrders
+      : state.adminOrders.filter(o => (o.status || "Pendiente") === state.adminOrdersFilter);
+
+    const editingProd = state.editingProductId ? PRODUCTS.find(p => p.id === state.editingProductId) : null;
+
+    root.innerHTML = `
+      <div class="space-y-6">
+        <!-- Encabezado Admin -->
+        <div class="bg-[#111111] text-white rounded-3xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4 shadow-lg">
+          <div>
+            <div class="flex flex-wrap items-center gap-2 mb-2">
+              <span class="text-[10px] font-black uppercase tracking-widest bg-[#c5a059] text-black px-3 py-0.5 rounded-full">Administrador Principal Verificado</span>
+              <span class="text-[11px] font-mono text-neutral-300">${escapeHTML(state.user.email)}</span>
+            </div>
+            <h1 class="jeydixon-heavy text-2xl sm:text-4xl text-white">CENTRO DE CONTROL JEYDIXON</h1>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button type="button" onclick="refreshAdminDashboard()" class="inline-flex items-center gap-2 bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-bold px-4 py-2.5 rounded-full transition">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>Actualizar Datos</span>
+            </button>
+            <button type="button" onclick="logoutUser()" class="inline-flex items-center gap-2 bg-red-600/20 hover:bg-red-600 text-red-200 hover:text-white border border-red-500/40 text-xs font-bold px-4 py-2.5 rounded-full transition">
+              <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+              <span>Cerrar Sesión</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Barra de Navegación Interna del Dashboard -->
+        <div class="flex items-center gap-2 overflow-x-auto pb-1">
+          ${tabs.map(t => `
+            <button type="button" onclick="switchAdminTab('${t.id}')" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${state.adminTab === t.id ? "bg-black text-white shadow-sm" : "bg-white text-neutral-700 border border-neutral-200 hover:border-black"}">
+              <i data-lucide="${t.icon}" class="w-4 h-4"></i>
+              <span>${t.label}</span>
+            </button>
+          `).join("")}
+        </div>
+
+        ${state.adminDataError ? `
+          <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 flex items-start gap-3">
+            <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5"></i>
+            <div>
+              <strong>Aviso de Supabase RLS:</strong> ${escapeHTML(state.adminDataError)} — Ejecuta la versión actualizada de <code>supabase-schema.sql</code> en tu Supabase SQL Editor para habilitar la vista global de todos los pedidos, clientes y tipo de cambio en la nube.
+            </div>
+          </div>
+        ` : ""}
+
+        ${state.adminTab === "overview" ? `
+          <!-- KPIs Ejecutivos -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Ventas Totales</span>
+              <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1">${formatPrice(totalRevenuePen)}</div>
+              <span class="text-[11px] text-neutral-500 mt-1 block">Equivale a ${formatSecondaryPrice(totalRevenuePen)}</span>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Pedidos en Supabase</span>
+              <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1">${state.adminOrders.length}</div>
+              <span class="text-[11px] text-neutral-500 mt-1 block">Historial sincronizado</span>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Clientes Registrados</span>
+              <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1">${state.adminProfiles.length}</div>
+              <span class="text-[11px] text-neutral-500 mt-1 block">Miembros JeyClub activos</span>
+            </div>
+            <div class="bg-[#111111] text-white p-5 rounded-2xl shadow-2xs">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Tipo de Cambio Oficial</span>
+              <div class="jeydixon-heavy text-2xl sm:text-3xl text-[#c5a059] mt-1">1 USD = S/ ${state.exchangeRate.toFixed(2)}</div>
+              <span class="text-[11px] text-neutral-300 mt-1 block">${state.pointsPerUsd} pts JeyClub por $1.00 USD</span>
+            </div>
+          </div>
+
+          <!-- Editor Directo de Tipo de Cambio -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <form id="admin-rate-form" onsubmit="submitAdminExchangeRateForm(event)" class="lg:col-span-6 bg-white rounded-3xl border border-neutral-200 p-6 sm:p-7 space-y-4">
+              <div>
+                <span class="text-[10px] font-black uppercase tracking-widest text-amber-700">Control Exclusivo de Moneda</span>
+                <h2 class="font-heading font-black text-xl text-neutral-900 mt-0.5">Actualizar Tipo de Cambio del Día</h2>
+                <p class="text-xs text-neutral-600 mt-1">Solo tu cuenta administradora puede modificar este valor. Impacta automáticamente precios en USD y cálculo de puntos JeyClub (5 pts por cada $1 USD).</p>
+              </div>
+              <div>
+                <label for="admin-rate-input" class="block text-xs font-bold uppercase tracking-wider text-neutral-800 mb-1.5">Soles peruanos (PEN) por $1.00 USD</label>
+                <div class="flex items-center gap-3">
+                  <span class="font-heading font-black text-sm text-neutral-500">1 USD = S/</span>
+                  <input id="admin-rate-input" type="number" step="0.01" min="1" max="20" required value="${state.exchangeRate.toFixed(2)}" class="w-40 px-4 py-2.5 rounded-xl border border-neutral-300 font-heading font-black text-lg focus:outline-none focus:border-black" />
+                  <span class="text-xs font-bold text-neutral-500">PEN</span>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-3 pt-1">
+                <button id="admin-rate-save-btn" type="submit" class="btn-jeydixon-black py-3 px-6 text-xs uppercase tracking-wider font-black">Guardar Tipo de Cambio Oficial</button>
+                <button type="button" onclick="resetAdminExchangeRate()" class="btn-jeydixon-outline py-3 px-4 text-xs font-bold">Restaurar a S/ 3.49</button>
+              </div>
+            </form>
+
+            <div class="lg:col-span-6 bg-white rounded-3xl border border-neutral-200 p-6 sm:p-7 flex flex-col justify-between">
+              <div>
+                <span class="text-[10px] font-black uppercase tracking-widest text-neutral-400">Simulador & Estado</span>
+                <h2 class="font-heading font-black text-xl text-neutral-900 mt-0.5">Equivalencia de Puntos JeyClub</h2>
+                <div class="mt-4 space-y-2.5 text-xs text-neutral-700 bg-neutral-50 p-4 rounded-2xl border border-neutral-200">
+                  <div class="flex justify-between"><span>Compra de <strong>$1.00 USD</strong> (S/ ${state.exchangeRate.toFixed(2)}):</span><strong class="text-black">+5 pts</strong></div>
+                  <div class="flex justify-between"><span>Compra de <strong>$10.00 USD</strong> (S/ ${(10 * state.exchangeRate).toFixed(2)}):</span><strong class="text-black">+50 pts</strong></div>
+                  <div class="flex justify-between"><span>Compra de <strong>S/ 349.00</strong> ($ ${(349 / state.exchangeRate).toFixed(2)} USD):</span><strong class="text-black">+${calculateJeyClubPointsForPurchase(349)} pts</strong></div>
+                  <div class="flex justify-between pt-2 border-t border-neutral-200"><span>Productos con bajo stock (&le; 10 u.):</span><strong class="text-amber-700">${lowStockCount} productos</strong></div>
+                </div>
+              </div>
+              <div class="mt-4 text-[11px] font-semibold ${state.storeSettingsReady ? "text-green-700" : "text-amber-700"}">
+                ${state.storeSettingsReady
+                  ? "✓ Sincronizado en la nube vía public.store_settings (RLS estricto)."
+                  : "⚠ Modo local temporal hasta ejecutar el nuevo supabase-schema.sql en Supabase."}
+              </div>
+            </div>
+          </div>
+        ` : state.adminTab === "orders" ? `
+          <div class="bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8 space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-100 pb-4">
+              <div>
+                <h2 class="jeydixon-heavy text-2xl text-neutral-900">PEDIDOS Y APROBACIÓN (${filteredOrders.length})</h2>
+                <p class="text-xs text-neutral-500">Cada venta llega como <strong>Pendiente</strong>. Al hacer clic en <strong>Confirmar Pedido</strong> pasa a <strong>Aprobado</strong> y se acreditan los puntos JeyClub al cliente.</p>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                ${["ALL", "Pendiente", "Aprobado", "En Preparación", "En Camino", "Entregado", "Cancelado"].map(st => `
+                  <button type="button" onclick="setAdminOrdersFilter('${st}')" class="px-3 py-1.5 rounded-full text-[11px] font-bold transition ${state.adminOrdersFilter === st ? "bg-black text-white" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"}">
+                    ${st === "ALL" ? "Todos" : st}
+                  </button>
+                `).join("")}
+              </div>
+            </div>
+
+            ${filteredOrders.length === 0 ? `
+              <div class="py-12 text-center text-xs text-neutral-500 bg-neutral-50 rounded-2xl border border-neutral-200">
+                No hay pedidos registrados con este filtro todavía.
+              </div>
+            ` : `
+              <div class="space-y-4">
+                ${filteredOrders.map(ord => {
+                  const st = ord.status || "Pendiente";
+                  const custProf = state.adminProfiles.find(p => p.id === ord.user_id);
+                  const custName = ord.customer_name || custProf?.full_name || "Cliente Jeydixon";
+                  const custEmail = ord.customer_email || custProf?.email || "—";
+                  const custPhone = ord.customer_phone || custProf?.phone || "No registrado";
+                  const ptsEarned = Number(ord.points_earned || calculateJeyClubPointsForPurchase(ord.total || 0));
+                  const badgeStyle = st === "Pendiente"
+                    ? "bg-amber-100 text-amber-900 border border-amber-300"
+                    : st === "Cancelado"
+                      ? "bg-red-100 text-red-800"
+                      : "bg-green-100 text-green-800";
+
+                  return `
+                  <div class="p-5 rounded-2xl border ${st === "Pendiente" ? "border-amber-300 bg-amber-50/30" : "border-neutral-200 bg-neutral-50/60"} space-y-3">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                      <div class="space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span class="font-mono font-black text-sm text-neutral-900">${escapeHTML(ord.order_number)}</span>
+                          <span class="${badgeStyle} font-bold px-2.5 py-0.5 rounded-full text-[11px]">${escapeHTML(st)}</span>
+                          ${ord.currency_paid ? `<span class="bg-neutral-200 text-neutral-800 font-bold px-2 py-0.5 rounded text-[10px]">${escapeHTML(ord.currency_paid)}</span>` : ""}
+                        </div>
+                        <p class="text-xs text-neutral-600">
+                          <strong>Cliente:</strong> ${escapeHTML(custName)} · ${escapeHTML(custEmail)} · <strong>Tel:</strong> ${escapeHTML(custPhone)} · <strong>Ciudad:</strong> ${escapeHTML(ord.shipping_address || "Lima, Perú")}
+                        </p>
+                        <p class="text-[11px] text-neutral-500">
+                          ${new Date(ord.created_at).toLocaleString("es-PE")} ·
+                          ${ord.points_awarded
+                            ? `<strong class="text-green-700">+${ptsEarned} pts JeyClub acreditados</strong>`
+                            : `<strong class="text-amber-800">+${ptsEarned} pts JeyClub pendientes (se suman al confirmar)</strong>`}
+                        </p>
+                        ${ord.customer_notes ? `
+                          <div class="mt-1 p-2.5 rounded-xl bg-white border border-neutral-200 text-xs text-neutral-700">
+                            <strong>Indicaciones del cliente:</strong> ${escapeHTML(ord.customer_notes)}
+                          </div>
+                        ` : ""}
+                      </div>
+                      <div class="flex flex-wrap items-center gap-2.5">
+                        <span class="font-heading font-black text-lg text-neutral-900 mr-1">${formatPrice(Number(ord.total || 0))}</span>
+                        ${st === "Pendiente" ? `
+                          <button type="button" onclick="approveAdminOrder('${ord.id}')" class="btn-jeydixon-black py-2 px-4 text-xs font-black uppercase tracking-wider shadow-sm">
+                            Confirmar Pedido (+${ptsEarned} pts)
+                          </button>
+                        ` : ""}
+                        <select onchange="updateAdminOrderStatus('${ord.id}', this.value)" class="px-3 py-2 rounded-xl border border-neutral-300 bg-white text-xs font-bold focus:outline-none focus:border-black">
+                          ${["Pendiente", "Aprobado", "En Preparación", "En Camino", "Entregado", "Cancelado"].map(opt => `
+                            <option value="${opt}" ${st === opt ? "selected" : ""}>${opt}</option>
+                          `).join("")}
+                        </select>
+                      </div>
+                    </div>
+                    ${(ord.items || []).length > 0 ? `
+                      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-2 border-t border-neutral-200">
+                        ${ord.items.map(it => {
+                          const baseProd = PRODUCTS.find(p => p.id === it.product_id);
+                          const itemSku = it.sku || baseProd?.sku || "—";
+                          return `
+                          <div class="flex items-center gap-2.5 bg-white p-2.5 rounded-xl border border-neutral-200 text-xs">
+                            <img src="${escapeHTML(it.image)}" alt="${escapeHTML(it.product_name)}" class="w-11 h-11 rounded-lg object-cover bg-neutral-100 flex-shrink-0" />
+                            <div class="min-w-0 flex-1">
+                              <div class="font-bold text-neutral-900 truncate">${escapeHTML(it.product_name)}</div>
+                              <div class="text-[10px] font-mono text-neutral-500">SKU: ${escapeHTML(itemSku)}</div>
+                              <div class="text-[11px] text-neutral-600">${escapeHTML(it.size)} · x${it.quantity} · ${formatPrice(Number(it.unit_price) * it.quantity)}</div>
+                            </div>
+                          </div>
+                        `;
+                        }).join("")}
+                      </div>
+                    ` : ""}
+                  </div>
+                `;
+                }).join("")}
+              </div>
+            `}
+          </div>
+        ` : state.adminTab === "promos" ? `
+          <div class="space-y-6">
+            <div class="bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8">
+              <div class="mb-5">
+                <span class="text-[10px] font-black uppercase tracking-widest text-amber-700">Marketing y Fidelización</span>
+                <h2 class="jeydixon-heavy text-2xl text-neutral-900 mt-0.5">CREAR CUPÓN O TARJETA DE REGALO</h2>
+                <p class="text-xs text-neutral-500">Los códigos activos pueden usarse directamente en el carrito de compras por tus clientes.</p>
+              </div>
+              <form onsubmit="submitAdminPromoForm(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div>
+                  <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Tipo</label>
+                  <select id="adm-promo-type" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-black">
+                    <option value="giftcard">Tarjeta de Regalo (Gift Card)</option>
+                    <option value="coupon">Cupón de Descuento</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Código</label>
+                  <div class="flex gap-2">
+                    <input id="adm-promo-code" type="text" required placeholder="JX-GIFT-200" class="flex-1 px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-mono font-bold uppercase focus:outline-none focus:border-black" />
+                    <button type="button" onclick="generateRandomGiftCode()" class="px-3 py-2 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-[11px] font-bold whitespace-nowrap">Generar</button>
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Modalidad de Descuento</label>
+                  <select id="adm-promo-dtype" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-black">
+                    <option value="fixed_pen">Monto fijo en Soles (S/)</option>
+                    <option value="percent">Porcentaje (%)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Valor (S/ o %)</label>
+                  <input id="adm-promo-value" type="number" step="0.01" min="1" required placeholder="150" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold focus:outline-none focus:border-black" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Compra mínima S/ (Cupones)</label>
+                  <input id="adm-promo-min" type="number" step="1" min="0" value="0" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold focus:outline-none focus:border-black" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Destinatario / Nota</label>
+                  <input id="adm-promo-recipient" type="text" placeholder="Ej. Regalo VIP cliente" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs focus:outline-none focus:border-black" />
+                </div>
+                <input id="adm-promo-note" type="hidden" value="" />
+                <div class="sm:col-span-2 lg:col-span-3 pt-1">
+                  <button type="submit" class="btn-jeydixon-black py-3 px-6 text-xs uppercase tracking-wider font-black">
+                    Guardar Tarjeta / Cupón
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div class="bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8 space-y-4">
+              <h3 class="jeydixon-heavy text-xl text-neutral-900">TARJETAS Y CUPONES ACTIVOS (${state.promotions.length})</h3>
+              <div class="overflow-x-auto rounded-2xl border border-neutral-200">
+                <table class="w-full text-left border-collapse min-w-[600px] text-xs">
+                  <thead>
+                    <tr class="bg-[#111111] text-white uppercase tracking-wider text-[11px]">
+                      <th class="py-3 px-4">Código</th>
+                      <th class="py-3 px-4">Tipo</th>
+                      <th class="py-3 px-4">Beneficio</th>
+                      <th class="py-3 px-4">Mínimo</th>
+                      <th class="py-3 px-4">Nota</th>
+                      <th class="py-3 px-4 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-neutral-200">
+                    ${state.promotions.map(pr => `
+                      <tr class="hover:bg-neutral-50">
+                        <td class="py-3 px-4 font-mono font-black text-neutral-900">${escapeHTML(pr.code)}</td>
+                        <td class="py-3 px-4">
+                          <span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${pr.promo_type === "giftcard" ? "bg-amber-100 text-amber-900" : "bg-neutral-100 text-neutral-800"}">
+                            ${pr.promo_type === "giftcard" ? "Tarjeta Regalo" : "Cupón"}
+                          </span>
+                        </td>
+                        <td class="py-3 px-4 font-bold text-neutral-900">
+                          ${pr.discount_type === "percent" ? `${Number(pr.discount_value)}% OFF` : formatPrice(Number(pr.discount_value))}
+                        </td>
+                        <td class="py-3 px-4 text-neutral-600">${Number(pr.min_subtotal_pen || 0) > 0 ? formatPrice(Number(pr.min_subtotal_pen)) : "Sin mínimo"}</td>
+                        <td class="py-3 px-4 text-neutral-600">${escapeHTML(pr.recipient_name || pr.note || "—")}</td>
+                        <td class="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                          <button type="button" onclick="toggleAdminPromo('${escapeHTML(pr.code)}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${pr.active !== false ? "bg-green-100 text-green-800" : "bg-neutral-200 text-neutral-700"}">
+                            ${pr.active !== false ? "Activo" : "Pausado"}
+                          </button>
+                          <button type="button" onclick="deleteAdminPromo('${escapeHTML(pr.code)}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-red-50 text-red-700 hover:bg-red-100">
+                            Eliminar
+                          </button>
+                        </td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        ` : state.adminTab === "customers" ? `
+          <div class="bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8 space-y-4">
+            <div>
+              <h2 class="jeydixon-heavy text-2xl text-neutral-900">CLIENTES REGISTRADOS Y JEYCLUB (${state.adminProfiles.length})</h2>
+              <p class="text-xs text-neutral-500">Listado protegido mediante política RLS exclusiva del administrador.</p>
+            </div>
+            <div class="overflow-x-auto rounded-2xl border border-neutral-200">
+              <table class="w-full text-left border-collapse min-w-[640px] text-xs">
+                <thead>
+                  <tr class="bg-[#111111] text-white uppercase tracking-wider text-[11px]">
+                    <th class="py-3.5 px-4">Cliente</th>
+                    <th class="py-3.5 px-4">Correo</th>
+                    <th class="py-3.5 px-4">Ciudad / Celular</th>
+                    <th class="py-3.5 px-4">JeyClub</th>
+                    <th class="py-3.5 px-4 text-right">Rol</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-neutral-200">
+                  ${state.adminProfiles.map(prof => {
+                    const pts = Number(prof.jeyclub_points ?? 300);
+                    const lvl = getJeyClubStatus(pts).current.title;
+                    return `
+                      <tr class="hover:bg-neutral-50">
+                        <td class="py-3.5 px-4 font-bold text-neutral-900">${escapeHTML(prof.full_name || "Sin nombre")}</td>
+                        <td class="py-3.5 px-4 font-mono text-neutral-600">${escapeHTML(prof.email)}</td>
+                        <td class="py-3.5 px-4 text-neutral-600">${escapeHTML(prof.city || "Lima")} · ${escapeHTML(prof.phone || "—")}</td>
+                        <td class="py-3.5 px-4 font-bold text-amber-800">${pts.toLocaleString("es-PE")} pts (${lvl})</td>
+                        <td class="py-3.5 px-4 text-right">
+                          ${prof.is_admin || ADMIN_EMAILS.includes((prof.email || "").toLowerCase())
+                            ? `<span class="bg-[#c5a059] text-black font-black px-2.5 py-0.5 rounded-full text-[10px] uppercase">Admin</span>`
+                            : `<span class="bg-neutral-100 text-neutral-700 font-bold px-2.5 py-0.5 rounded-full text-[10px] uppercase">Cliente</span>`}
+                        </td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : state.adminTab === "catalog" ? `
+          <div class="space-y-6">
+            <div class="bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8 space-y-5">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 class="jeydixon-heavy text-2xl text-neutral-900">GESTOR DE PRODUCTOS (${PRODUCTS.length})</h2>
+                  <p class="text-xs text-neutral-500">Agrega nuevos productos o edita SKU, precios, cantidades en stock e imágenes.</p>
+                </div>
+                <button type="button" onclick="openAdminProductForm(null)" class="btn-jeydixon-black py-2.5 px-5 text-xs uppercase tracking-wider font-black">
+                  + Agregar Nuevo Producto
+                </button>
+              </div>
+
+              ${state.showProductForm ? `
+                <form onsubmit="submitAdminProductForm(event)" class="p-5 sm:p-6 rounded-2xl bg-neutral-50 border border-neutral-300 space-y-4">
+                  <div class="flex items-center justify-between border-b border-neutral-200 pb-3">
+                    <h3 class="font-heading font-black text-base text-neutral-900">
+                      ${editingProd ? `Editar: ${escapeHTML(editingProd.name)}` : "Nuevo Producto del Catálogo"}
+                    </h3>
+                    <button type="button" onclick="closeAdminProductForm()" class="text-xs font-bold text-neutral-500 hover:text-black underline">Cancelar</button>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div>
+                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Nombre del producto</label>
+                      <input id="adm-prod-name" type="text" required value="${escapeHTML(editingProd?.name || "")}" placeholder="Ej. Jeydixon Dunk Panda 2026" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-black" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">SKU</label>
+                      <input id="adm-prod-sku" type="text" required value="${escapeHTML(editingProd?.sku || "")}" placeholder="JX-DUNK-2026" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-mono font-bold uppercase bg-white focus:outline-none focus:border-black" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Categoría</label>
+                      <select id="adm-prod-category" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-black">
+                        ${["Zapatos", "Ropa", "Perfumes"].map(cat => `<option value="${cat}" ${editingProd?.category === cat ? "selected" : ""}>${cat}</option>`).join("")}
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Marca</label>
+                      <input id="adm-prod-brand" type="text" value="${escapeHTML(editingProd?.brand || "Jeydixon")}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Precio Venta (S/ PEN)</label>
+                      <input id="adm-prod-price" type="number" step="0.01" min="1" required value="${editingProd ? Number(editingProd.price).toFixed(2) : ""}" placeholder="599.90" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-black" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Precio Original S/ (opcional)</label>
+                      <input id="adm-prod-orig-price" type="number" step="0.01" min="0" value="${editingProd?.originalPrice ? Number(editingProd.originalPrice).toFixed(2) : ""}" placeholder="699.90" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Stock / Cantidad disponible</label>
+                      <input id="adm-prod-stock" type="number" min="0" required value="${editingProd?.stock ?? 15}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-black" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Tallas (separadas por coma)</label>
+                      <input id="adm-prod-sizes" type="text" value="${escapeHTML((editingProd?.sizes || ["S", "M", "L"]).join(", "))}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Etiqueta / Badge</label>
+                      <input id="adm-prod-badge" type="text" value="${escapeHTML(editingProd?.badge || "Nuevo")}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                    </div>
+                    <div class="sm:col-span-2">
+                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">URL de Imagen Principal</label>
+                      <input id="adm-prod-image" type="url" required value="${escapeHTML(editingProd?.image || "")}" placeholder="https://..." class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">URL Imagen Secundaria (opcional)</label>
+                      <input id="adm-prod-hover-image" type="url" value="${escapeHTML(editingProd?.hoverImage || "")}" placeholder="https://..." class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                    </div>
+                    <input id="adm-prod-subcategory" type="hidden" value="${escapeHTML(editingProd?.subCategory || "Colección Oficial")}" />
+                    <input id="adm-prod-subtitle" type="hidden" value="${escapeHTML(editingProd?.subtitle || "Edición Oficial Jeydixon Perú")}" />
+                    <div class="sm:col-span-2 lg:col-span-3">
+                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Descripción</label>
+                      <textarea id="adm-prod-desc" rows="2" class="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black">${escapeHTML(editingProd?.description || "")}</textarea>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-3">
+                    <button type="submit" class="btn-jeydixon-black py-2.5 px-6 text-xs uppercase tracking-wider font-black">
+                      ${editingProd ? "Guardar Cambios del Producto" : "Publicar Producto en Tienda"}
+                    </button>
+                  </div>
+                </form>
+              ` : ""}
+
+              <div class="overflow-x-auto rounded-2xl border border-neutral-200">
+                <table class="w-full text-left border-collapse min-w-[740px] text-xs">
+                  <thead>
+                    <tr class="bg-[#111111] text-white uppercase tracking-wider text-[11px]">
+                      <th class="py-3.5 px-4">Producto & SKU</th>
+                      <th class="py-3.5 px-4">Categoría</th>
+                      <th class="py-3.5 px-4">Precio PEN</th>
+                      <th class="py-3.5 px-4">Precio USD</th>
+                      <th class="py-3.5 px-4">Stock</th>
+                      <th class="py-3.5 px-4 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-neutral-200">
+                    ${PRODUCTS.map(p => `
+                      <tr class="hover:bg-neutral-50">
+                        <td class="py-3 px-4 flex items-center gap-3">
+                          <img src="${escapeHTML(p.image)}" alt="${escapeHTML(p.name)}" class="w-10 h-10 rounded-lg object-cover bg-neutral-100 flex-shrink-0" />
+                          <div>
+                            <span class="font-bold text-neutral-900 block">${escapeHTML(p.name)}</span>
+                            <span class="text-[10px] font-mono text-neutral-500">SKU: ${escapeHTML(p.sku || p.id)}</span>
+                          </div>
+                        </td>
+                        <td class="py-3 px-4 text-neutral-600">${escapeHTML(p.category)}</td>
+                        <td class="py-3 px-4 font-bold text-neutral-900">${formatPrice(p.price, "PEN")}</td>
+                        <td class="py-3 px-4 font-bold text-neutral-900">${formatPrice(p.price, "USD")} USD</td>
+                        <td class="py-3 px-4 font-bold ${(p.stock || 0) <= 10 ? "text-red-600" : "text-green-700"}">${p.stock} u.</td>
+                        <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                          <button type="button" onclick="openAdminProductForm('${escapeHTML(p.id)}')" class="px-3 py-1.5 rounded-lg bg-black text-white text-[11px] font-bold hover:bg-neutral-800">Editar</button>
+                          <button type="button" onclick="deleteAdminProduct('${escapeHTML(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-700 text-[11px] font-bold hover:bg-red-100">Eliminar</button>
+                        </td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        ` : `
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-7 bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8 space-y-4">
+              <span class="text-[10px] font-black uppercase tracking-widest text-green-700">Arquitectura Blindada</span>
+              <h2 class="jeydixon-heavy text-2xl text-neutral-900">SEGURIDAD DEL PANEL Y PUERTOS</h2>
+              <ul class="space-y-3 text-xs text-neutral-700 leading-relaxed">
+                <li class="p-3.5 rounded-2xl bg-neutral-50 border border-neutral-200">
+                  <strong>1. Autenticación Criptográfica JWT (Supabase Auth):</strong> No existe ninguna contraseña ni llave secreta escrita en el código HTML o JavaScript público. Solo el correo administrador verificado por firma JWT puede iniciar sesión aquí.
+                </li>
+                <li class="p-3.5 rounded-2xl bg-neutral-50 border border-neutral-200">
+                  <strong>2. Row Level Security (RLS) + Trigger Anti-Escalación en Postgres:</strong> Aunque alguien manipule JavaScript en su navegador, Postgres bloquea cualquier lectura global, edición de pedidos, cambio de tipo de cambio o intento de asignarse <code>is_admin = true</code>.
+                </li>
+                <li class="p-3.5 rounded-2xl bg-neutral-50 border border-neutral-200">
+                  <strong>3. Servidor Local Aislado (Loopback 127.0.0.1:8080):</strong> El servidor local escucha únicamente en <code>127.0.0.1</code> (tu propia computadora), sin exponer el puerto 8080 a redes Wi-Fi externas ni a Internet.
+                </li>
+                <li class="p-3.5 rounded-2xl bg-neutral-50 border border-neutral-200">
+                  <strong>4. Protección Anti-XSS:</strong> Todos los datos ingresados por clientes (nombres, reseñas, direcciones y correos) se escapan antes de renderizarse en el navegador.
+                </li>
+              </ul>
+            </div>
+
+            <div class="lg:col-span-5 bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8">
+              <h3 class="font-heading font-black text-lg text-neutral-900 mb-3">Cambiar Contraseña de Administrador</h3>
+              <form onsubmit="submitUpdatePasswordForm(event)" class="space-y-4">
+                <div>
+                  <div class="flex justify-between items-center mb-1">
+                    <label class="text-xs font-bold uppercase tracking-wider text-neutral-700">Nueva contraseña (mín. 6 caracteres)</label>
+                    <button type="button" onclick="togglePasswordVisibility('sec-new-pass', this)" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Mostrar</button>
+                  </div>
+                  <input id="sec-new-pass" type="password" required minlength="6" placeholder="••••••••" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+                </div>
+                <div>
+                  <div class="flex justify-between items-center mb-1">
+                    <label class="text-xs font-bold uppercase tracking-wider text-neutral-700">Confirmar nueva contraseña</label>
+                    <button type="button" onclick="togglePasswordVisibility('sec-new-pass-confirm', this)" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Mostrar</button>
+                  </div>
+                  <input id="sec-new-pass-confirm" type="password" required minlength="6" placeholder="••••••••" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+                </div>
+                <button type="submit" class="w-full btn-jeydixon-black py-3.5 text-xs uppercase tracking-wider font-black">
+                  Actualizar Mi Contraseña
+                </button>
+              </form>
+            </div>
+          </div>
+        `}
+      </div>
+    `;
+  }
+
+  function initAccountPage() {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get("tab");
+    const nextParam = params.get("next");
+    if (nextParam) state.nextRoute = nextParam;
+
+    if (tabParam && ["profile", "orders", "favorites", "cart", "jeyclub", "admin", "security"].includes(tabParam)) {
+      state.accountTab = tabParam;
+    }
+    if (tabParam && ["login", "register", "reset"].includes(tabParam)) {
+      state.authTab = tabParam;
+    }
+
+    renderAccountPage();
+    initIcons();
+  }
 
   window.switchAuthTab = function(tab) {
     state.authTab = tab;
-    renderAccountModalContent();
+    renderAccountPage();
     initIcons();
   };
 
   window.switchAccountTab = function(tab) {
     state.accountTab = tab;
-    renderAccountModalContent();
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", tab);
+    window.history.replaceState({}, "", url.toString());
+    renderAccountPage();
     initIcons();
   };
 
@@ -1531,266 +3508,741 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
-  function renderAccountModalContent() {
-    const container = document.getElementById("account-modal-content");
+  async function saveAvatarToSupabase(dataUrl) {
+    if (!sb || !state.user) return;
+    try {
+      const { data: authData, error: authErr } = await sb.auth.updateUser({
+        data: { avatar_url: dataUrl }
+      });
+      if (authErr) throw authErr;
+      if (authData && authData.user) {
+        state.user = authData.user;
+      }
+
+      // Guardar también en public.profiles solo si la columna avatar_url ya existe en la tabla
+      if (state.profile && Object.prototype.hasOwnProperty.call(state.profile, "avatar_url")) {
+        const { data: profData, error: profErr } = await sb
+          .from("profiles")
+          .update({ avatar_url: dataUrl, updated_at: new Date().toISOString() })
+          .eq("id", state.user.id)
+          .select()
+          .maybeSingle();
+
+        if (!profErr && profData) {
+          state.profile = profData;
+        } else {
+          state.profile.avatar_url = dataUrl;
+        }
+      } else if (state.profile) {
+        state.profile.avatar_url = dataUrl;
+      }
+
+      updateHeaderAuthUI();
+      renderAccountPage();
+      initIcons();
+      showToast(dataUrl ? "✓ Foto de perfil actualizada." : "Foto de perfil eliminada.");
+    } catch (err) {
+      console.error("Error actualizando foto de perfil:", err);
+      showAuthFeedback("No se pudo actualizar la foto de perfil: " + (err.message || "Error"), true, "account-feedback");
+    }
+  }
+
+  window.triggerAvatarPicker = function() {
+    const input = document.getElementById("avatar-file-input");
+    if (input) input.click();
+  };
+
+  window.handleAvatarFileChange = function(inputEl) {
+    const file = inputEl && inputEl.files && inputEl.files[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      showAuthFeedback("Selecciona un archivo de imagen válido (JPG, PNG o WebP).", true, "account-feedback");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      const img = new Image();
+      img.onload = function() {
+        const size = 240;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+
+        // Recorte cuadrado centrado
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+        const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.82);
+        saveAvatarToSupabase(compressedDataUrl);
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  window.setPresetAvatar = function(url) {
+    saveAvatarToSupabase(url);
+  };
+
+  window.removeUserAvatar = function() {
+    saveAvatarToSupabase("");
+  };
+
+  function renderAccountPage() {
+    const container = document.getElementById("account-page-container");
     if (!container) return;
 
+    // VISTA INVITADO (No ha iniciado sesión)
     if (!state.user) {
       container.innerHTML = `
-        <div class="mb-6">
-          <div class="flex items-center gap-2.5 mb-2">
-            <div class="w-8 h-8 bg-black rounded-lg flex items-center justify-center text-white font-black text-xs">JX</div>
-            <span class="font-heading font-black text-sm uppercase tracking-widest text-neutral-500">JEYDIXON CLUB · SUPABASE AUTH</span>
+        <div class="max-w-xl mx-auto bg-white rounded-3xl border border-neutral-200 shadow-sm p-6 sm:p-10">
+          <div class="mb-6">
+            <div class="flex items-center gap-2.5 mb-2">
+              <div class="w-9 h-9 bg-black rounded-lg flex items-center justify-center text-white font-black text-sm">JX</div>
+              <span class="font-heading font-black text-xs uppercase tracking-widest text-neutral-500">JEYCLUB · CUENTA OFICIAL</span>
+            </div>
+            <h1 class="jeydixon-heavy text-3xl sm:text-4xl text-neutral-900">
+              ${state.authTab === "register" ? "CREA TU CUENTA" : state.authTab === "reset" ? "RECUPERAR CLAVE" : "INICIAR SESIÓN"}
+            </h1>
+            <p class="text-xs sm:text-sm text-neutral-500 mt-1.5">
+              Administra tu foto de perfil, contraseña, favoritos, carrito guardado e historial de compras en Supabase.
+            </p>
           </div>
-          <h2 class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900">
-            ${state.authTab === "register" ? "CREA TU CUENTA OFICIAL" : state.authTab === "reset" ? "RECUPERA TU CONTRASEÑA" : "INICIA SESIÓN EN TU CUENTA"}
-          </h2>
-          <p class="text-xs text-neutral-500 mt-1">
-            Guarda tus favoritos, mantén tu carrito sincronizado aunque cierres el navegador y revisa todo tu historial de compras.
-          </p>
-        </div>
 
-        <div class="flex gap-2 border-b border-neutral-200 pb-3 mb-5">
-          <button type="button" onclick="switchAuthTab('login')" class="px-4 py-2 rounded-full text-xs font-extrabold transition ${state.authTab === 'login' ? 'bg-black text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}">
-            Iniciar Sesión
-          </button>
-          <button type="button" onclick="switchAuthTab('register')" class="px-4 py-2 rounded-full text-xs font-extrabold transition ${state.authTab === 'register' ? 'bg-black text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}">
-            Crear Cuenta
-          </button>
-          <button type="button" onclick="switchAuthTab('reset')" class="px-4 py-2 rounded-full text-xs font-bold transition ${state.authTab === 'reset' ? 'bg-black text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}">
-            Olvidé mi clave
-          </button>
-        </div>
-
-        <div id="auth-feedback" class="hidden mb-4 p-3 rounded-xl text-xs font-semibold"></div>
-
-        ${state.authTab === "login" ? `
-          <form id="login-form" onsubmit="submitLoginForm(event)" class="space-y-4">
-            <div>
-              <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Correo electrónico</label>
-              <input id="login-email" type="email" required placeholder="tu@correo.com" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
-            </div>
-            <div>
-              <div class="flex justify-between items-center mb-1">
-                <label class="text-xs font-bold uppercase tracking-wider text-neutral-700">Contraseña</label>
-                <button type="button" onclick="togglePasswordVisibility('login-password', this)" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Mostrar</button>
-              </div>
-              <input id="login-password" type="password" required minlength="6" placeholder="••••••••" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
-            </div>
-            <button type="submit" id="login-submit-btn" class="w-full btn-jeydixon-black py-3.5 text-xs uppercase tracking-wider font-black shadow-lg">
-              Entrar a Mi Cuenta
+          <div class="flex gap-2 border-b border-neutral-200 pb-3 mb-6">
+            <button type="button" onclick="switchAuthTab('login')" class="px-4 py-2 rounded-full text-xs font-extrabold transition ${state.authTab === 'login' ? 'bg-black text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}">
+              Iniciar Sesión
             </button>
-          </form>
-        ` : state.authTab === "register" ? `
-          <form id="register-form" onsubmit="submitRegisterForm(event)" class="space-y-3.5">
-            <div>
-              <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Nombre completo</label>
-              <input id="reg-name" type="text" required placeholder="Ej. Jeydixon Mujica" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button type="button" onclick="switchAuthTab('register')" class="px-4 py-2 rounded-full text-xs font-extrabold transition ${state.authTab === 'register' ? 'bg-black text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}">
+              Crear Cuenta
+            </button>
+            <button type="button" onclick="switchAuthTab('reset')" class="px-4 py-2 rounded-full text-xs font-bold transition ${state.authTab === 'reset' ? 'bg-black text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}">
+              Olvidé mi clave
+            </button>
+          </div>
+
+          <div id="auth-feedback" class="hidden mb-4 p-3.5 rounded-xl text-xs font-semibold"></div>
+
+          ${state.authTab === "login" ? `
+            <form id="login-form" onsubmit="submitLoginForm(event)" class="space-y-4">
               <div>
-                <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Teléfono / WhatsApp</label>
-                <input id="reg-phone" type="tel" placeholder="987 654 321" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+                <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Correo electrónico</label>
+                <input id="login-email" type="email" required placeholder="tu@correo.com" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
               </div>
-              <div>
-                <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Ciudad (Perú)</label>
-                <input id="reg-city" type="text" value="Lima" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
-              </div>
-            </div>
-            <div>
-              <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Correo electrónico</label>
-              <input id="reg-email" type="email" required placeholder="tu@correo.com" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <div class="flex justify-between items-center mb-1">
-                  <label class="text-xs font-bold uppercase tracking-wider text-neutral-700">Contraseña (mín. 6)</label>
-                  <button type="button" onclick="togglePasswordVisibility('reg-password', this)" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Mostrar</button>
+                  <label class="text-xs font-bold uppercase tracking-wider text-neutral-700">Contraseña</label>
+                  <button type="button" onclick="togglePasswordVisibility('login-password', this)" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Mostrar</button>
                 </div>
-                <input id="reg-password" type="password" required minlength="6" placeholder="••••••••" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+                <input id="login-password" type="password" required minlength="6" placeholder="••••••••" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+              </div>
+              <button type="submit" id="login-submit-btn" class="w-full btn-jeydixon-black py-3.5 text-xs uppercase tracking-wider font-black shadow-lg">
+                Entrar a Mi Cuenta
+              </button>
+            </form>
+          ` : state.authTab === "register" ? `
+            <form id="register-form" onsubmit="submitRegisterForm(event)" class="space-y-4">
+              <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Nombre completo</label>
+                <input id="reg-name" type="text" required placeholder="Ej. Jeydixon Mujica" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Teléfono / WhatsApp</label>
+                  <input id="reg-phone" type="tel" placeholder="987 654 321" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Ciudad (Perú)</label>
+                  <input id="reg-city" type="text" value="Lima" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+                </div>
               </div>
               <div>
-                <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Confirmar contraseña</label>
-                <input id="reg-password-confirm" type="password" required minlength="6" placeholder="••••••••" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+                <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Correo electrónico</label>
+                <input id="reg-email" type="email" required placeholder="tu@correo.com" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
               </div>
-            </div>
-            <p class="text-[11px] text-neutral-500 flex items-center gap-1.5">
-              <i data-lucide="lock" class="w-3.5 h-3.5 text-green-700"></i>
-              Tu contraseña se cifra y protege automáticamente mediante Supabase Auth.
-            </p>
-            <button type="submit" id="reg-submit-btn" class="w-full btn-jeydixon-black py-3.5 text-xs uppercase tracking-wider font-black shadow-lg">
-              Crear Cuenta y Guardar Mi Carrito
-            </button>
-          </form>
-        ` : `
-          <form id="reset-form" onsubmit="submitResetForm(event)" class="space-y-4">
-            <p class="text-xs text-neutral-600">Te enviaremos un enlace seguro a tu correo para restablecer tu contraseña.</p>
-            <div>
-              <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Correo electrónico registrado</label>
-              <input id="reset-email" type="email" required placeholder="tu@correo.com" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
-            </div>
-            <button type="submit" class="w-full btn-jeydixon-black py-3.5 text-xs uppercase tracking-wider font-black">
-              Enviar Enlace de Recuperación
-            </button>
-          </form>
-        `}
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <div class="flex justify-between items-center mb-1">
+                    <label class="text-xs font-bold uppercase tracking-wider text-neutral-700">Contraseña (mín. 6)</label>
+                    <button type="button" onclick="togglePasswordVisibility('reg-password', this)" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Mostrar</button>
+                  </div>
+                  <input id="reg-password" type="password" required minlength="6" placeholder="••••••••" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Confirmar contraseña</label>
+                  <input id="reg-password-confirm" type="password" required minlength="6" placeholder="••••••••" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+                </div>
+              </div>
+              <p class="text-[11px] text-neutral-500 flex items-center gap-1.5">
+                <i data-lucide="lock" class="w-3.5 h-3.5 text-green-700"></i>
+                Tu contraseña se cifra y protege automáticamente mediante Supabase Auth.
+              </p>
+              <button type="submit" id="reg-submit-btn" class="w-full btn-jeydixon-black py-3.5 text-xs uppercase tracking-wider font-black shadow-lg">
+                Crear Cuenta y Entrar
+              </button>
+            </form>
+          ` : `
+            <form id="reset-form" onsubmit="submitResetForm(event)" class="space-y-4">
+              <p class="text-xs text-neutral-600">Te enviaremos un enlace seguro a tu correo para restablecer tu contraseña.</p>
+              <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Correo electrónico registrado</label>
+                <input id="reset-email" type="email" required placeholder="tu@correo.com" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+              </div>
+              <button type="submit" class="w-full btn-jeydixon-black py-3.5 text-xs uppercase tracking-wider font-black">
+                Enviar Enlace de Recuperación
+              </button>
+            </form>
+          `}
+        </div>
       `;
       return;
     }
 
-    // VISTA DE USUARIO AUTENTICADO
+    // VISTA PANEL COMPLETO DE USUARIO CON MENÚ LATERAL
     const displayName = (state.profile && state.profile.full_name)
       || (state.user.user_metadata && state.user.user_metadata.full_name)
-      || state.user.email;
+      || (state.user.email ? state.user.email.split("@")[0] : "Cliente Jeydixon");
     const initials = (displayName || "JX").slice(0, 2).toUpperCase();
+    const avatarUrl = getUserAvatarUrl();
+    const favProducts = state.wishlist.map(id => PRODUCTS.find(p => p.id === id)).filter(Boolean);
+    const totalCartUnits = state.cart.reduce((s, it) => s + it.quantity, 0);
+    const cartSubtotal = state.cart.reduce((s, it) => s + (it.price * it.quantity), 0);
 
-    const schemaWarning = !state.schemaReady ? `
-      <div class="mb-5 p-4 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-900 space-y-1">
-        <p class="font-extrabold">Falta ejecutar el SQL de tablas en Supabase (solo 1 vez):</p>
-        <p>Tu sesión ya funciona con Supabase Auth, pero aún no existen las tablas <code>profiles</code>, <code>favorites</code>, <code>cart_items</code> u <code>orders</code> en Postgres. Copia el archivo <code>supabase-schema.sql</code> y ejecútalo en el SQL Editor de tu proyecto.</p>
-      </div>
-    ` : "";
+    const avatarBlock = avatarUrl
+      ? `<img src="${avatarUrl}" alt="${displayName}" class="w-20 h-20 rounded-full object-cover border-2 border-neutral-200 shadow-sm" />`
+      : `<div class="w-20 h-20 rounded-full bg-black text-white font-heading font-black text-2xl flex items-center justify-center shadow-md">${initials}</div>`;
 
-    const favProducts = state.wishlist
-      .map(id => PRODUCTS.find(p => p.id === id))
-      .filter(Boolean);
+    const isAdmin = isCurrentUserAdmin();
+    if (state.accountTab === "admin" && !isAdmin) {
+      state.accountTab = "profile";
+    }
+    const jeyPts = getUserJeyClubPoints();
+    const jeyStatus = getJeyClubStatus(jeyPts);
+    const menuItems = [
+      { id: "profile", label: "Mi Perfil y Foto", icon: "user" },
+      { id: "jeyclub", label: "JeyClub y Puntos", icon: "crown", count: `${jeyPts.toLocaleString("es-PE")} pts` },
+      { id: "orders", label: "Historial de Compras", icon: "package", count: state.orders.length },
+      { id: "favorites", label: "Mis Favoritos", icon: "heart", count: favProducts.length },
+      { id: "cart", label: "Mi Bolsa Guardada", icon: "shopping-bag", count: totalCartUnits },
+      ...(isAdmin ? [{ id: "admin", label: "Admin · Tipo de Cambio", icon: "sliders-horizontal" }] : []),
+      { id: "security", label: "Cambiar Contraseña", icon: "shield" }
+    ];
+
+    const presetAvatars = [
+      "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=240&q=80",
+      "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=240&q=80",
+      "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=240&q=80",
+      "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=240&q=80"
+    ];
 
     container.innerHTML = `
-      <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-neutral-200 mb-5">
-        <div class="flex items-center gap-3.5">
-          <div class="w-12 h-12 rounded-2xl bg-black text-white font-heading font-black text-lg flex items-center justify-center shadow-md">
-            ${initials}
+      <input id="avatar-file-input" type="file" accept="image/*" class="hidden" onchange="handleAvatarFileChange(this)" />
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        
+        <!-- MENÚ LATERAL DEL USUARIO (3 cols) -->
+        <aside class="lg:col-span-3 bg-white rounded-3xl border border-neutral-200 p-6 shadow-xs">
+          <div class="flex flex-col items-center text-center pb-6 border-b border-neutral-100">
+            <div class="relative group cursor-pointer" onclick="triggerAvatarPicker()" title="Cambiar foto de perfil">
+              ${avatarBlock}
+              <button type="button" class="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-black text-white border-2 border-white flex items-center justify-center shadow-md group-hover:scale-110 transition">
+                <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+
+            <h2 class="font-heading font-black text-lg text-neutral-900 mt-3 leading-tight">${displayName}</h2>
+            <p class="text-xs text-neutral-500 truncate max-w-full mt-0.5">${state.user.email}</p>
+            <span class="mt-2 inline-flex items-center gap-1.5 text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-300 px-2.5 py-0.5 rounded-full uppercase">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#c5a059]"></span>
+              Miembro JeyClub · ${jeyStatus.current.title}
+            </span>
+            <div class="mt-3 w-full bg-[#111111] text-white rounded-2xl p-3.5 text-left">
+              <div class="flex items-center justify-between text-[10px] uppercase tracking-widest text-neutral-400 font-bold">
+                <span>Saldo JeyClub</span>
+                <span class="text-[#c5a059]">${jeyStatus.current.title}</span>
+              </div>
+              <div class="font-heading font-black text-xl text-white mt-0.5">${jeyPts.toLocaleString("es-PE")} <span class="text-xs text-[#c5a059]">PTS</span></div>
+              <div class="mt-2 w-full h-1.5 bg-neutral-800 rounded-full overflow-hidden">
+                <div class="h-full bg-[#c5a059] rounded-full" style="width: ${jeyStatus.progressPct}%"></div>
+              </div>
+              <button type="button" onclick="switchAccountTab('jeyclub')" class="mt-2.5 text-[11px] font-bold text-[#c5a059] hover:underline">
+                Ver niveles y beneficios →
+              </button>
+            </div>
           </div>
-          <div>
-            <div class="flex items-center gap-2">
-              <h2 class="font-heading font-black text-xl text-neutral-900">${displayName}</h2>
-              <span class="text-[10px] font-bold bg-green-100 text-green-800 px-2 py-0.5 rounded-full uppercase">Conectado</span>
-            </div>
-            <p class="text-xs text-neutral-500">${state.user.email}</p>
-          </div>
-        </div>
 
-        <button type="button" onclick="logoutUser()" class="text-xs font-bold text-red-600 hover:text-red-700 border border-red-200 hover:bg-red-50 px-4 py-2 rounded-full transition flex items-center gap-1.5">
-          <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
-          Cerrar sesión
-        </button>
-      </div>
-
-      ${schemaWarning}
-
-      <div class="flex items-center gap-2 border-b border-neutral-200 pb-3 mb-5 overflow-x-auto hide-scrollbar">
-        <button type="button" onclick="switchAccountTab('orders')" class="px-3.5 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition ${state.accountTab === 'orders' ? 'bg-black text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}">
-          Mis Compras (${state.orders.length})
-        </button>
-        <button type="button" onclick="switchAccountTab('favorites')" class="px-3.5 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition ${state.accountTab === 'favorites' ? 'bg-black text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}">
-          Favoritos (${favProducts.length})
-        </button>
-        <button type="button" onclick="switchAccountTab('profile')" class="px-3.5 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition ${state.accountTab === 'profile' ? 'bg-black text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}">
-          Mi Perfil
-        </button>
-        <button type="button" onclick="switchAccountTab('security')" class="px-3.5 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition ${state.accountTab === 'security' ? 'bg-black text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}">
-          Contraseña
-        </button>
-      </div>
-
-      <div id="account-feedback" class="hidden mb-4 p-3 rounded-xl text-xs font-semibold"></div>
-
-      ${state.accountTab === "orders" ? `
-        <div class="space-y-4">
-          ${state.orders.length === 0 ? `
-            <div class="py-10 text-center bg-neutral-50 rounded-2xl border border-neutral-200">
-              <i data-lucide="package" class="w-10 h-10 text-neutral-400 mx-auto mb-3"></i>
-              <h4 class="font-heading font-bold text-sm text-neutral-800">Aún no tienes compras registradas</h4>
-              <p class="text-xs text-neutral-500 mt-1 mb-4">Cuando finalices un pedido desde tu bolsa, aparecerá aquí con todo su detalle.</p>
-              <button type="button" onclick="closeAccountModal()" class="btn-jeydixon-black text-xs py-2.5 px-5">Explorar Tienda</button>
-            </div>
-          ` : state.orders.map(order => `
-            <div class="rounded-2xl border border-neutral-200 overflow-hidden bg-white shadow-xs">
-              <div class="bg-neutral-50 px-4 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div>
-                  <span class="font-mono font-black text-neutral-900">${order.order_number}</span>
-                  <span class="text-neutral-500 ml-2">${new Date(order.created_at).toLocaleString("es-PE")}</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="bg-green-100 text-green-800 font-bold px-2.5 py-0.5 rounded-full text-[11px]">${order.status}</span>
-                  <span class="font-heading font-black text-sm text-neutral-900">S/ ${Number(order.total).toFixed(2)}</span>
-                </div>
-              </div>
-              <div class="p-4 divide-y divide-neutral-100">
-                ${(order.items || []).map(it => `
-                  <div class="py-2.5 first:pt-0 last:pb-0 flex items-center gap-3">
-                    <img src="${it.image}" alt="${it.product_name}" class="w-12 h-12 rounded-lg object-cover bg-neutral-100 cursor-pointer" onclick="goToProduct('${it.product_id}')" />
-                    <div class="flex-1 min-w-0">
-                      <h5 class="font-heading font-bold text-xs text-neutral-900 truncate cursor-pointer hover:underline" onclick="goToProduct('${it.product_id}')">${it.product_name}</h5>
-                      <p class="text-[11px] text-neutral-500">Talla: ${it.size} · ${it.color} · Cant: ${it.quantity}</p>
-                    </div>
-                    <span class="font-bold text-xs text-neutral-900">S/ ${(Number(it.unit_price) * it.quantity).toFixed(2)}</span>
-                  </div>
-                `).join("")}
-              </div>
-            </div>
-          `).join("")}
-        </div>
-      ` : state.accountTab === "favorites" ? `
-        <div class="space-y-3">
-          ${favProducts.length === 0 ? `
-            <div class="py-10 text-center bg-neutral-50 rounded-2xl border border-neutral-200">
-              <i data-lucide="heart" class="w-10 h-10 text-neutral-400 mx-auto mb-3"></i>
-              <h4 class="font-heading font-bold text-sm text-neutral-800">Tu lista de favoritos está vacía</h4>
-              <p class="text-xs text-neutral-500 mt-1">Toca el corazón en cualquier producto y se guardará automáticamente en tu cuenta.</p>
-            </div>
-          ` : favProducts.map(prod => `
-            <div class="flex items-center gap-4 p-3 rounded-2xl border border-neutral-200 hover:border-neutral-300 bg-white">
-              <img src="${prod.image}" alt="${prod.name}" class="w-16 h-16 rounded-xl object-cover bg-neutral-100 cursor-pointer" onclick="goToProduct('${prod.id}')" />
-              <div class="flex-1 min-w-0">
-                <span class="text-[10px] font-bold uppercase text-neutral-500">${prod.brand} · ${prod.category}</span>
-                <h4 class="font-heading font-black text-sm text-neutral-900 truncate cursor-pointer hover:underline" onclick="goToProduct('${prod.id}')">${prod.name}</h4>
-                <span class="font-black text-xs text-neutral-900">S/ ${prod.price.toFixed(2)}</span>
-              </div>
-              <div class="flex items-center gap-2">
-                <button type="button" onclick="quickAddToCart('${prod.id}'); closeAccountModal();" class="btn-jeydixon-black py-2 px-3.5 text-[11px]">Añadir</button>
-                <button type="button" onclick="toggleWishlist('${prod.id}')" class="p-2 text-neutral-400 hover:text-red-600" title="Quitar">
-                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+          <nav class="mt-5 space-y-1.5" aria-label="Menú de Cuenta">
+            ${menuItems.map(item => {
+              const active = state.accountTab === item.id;
+              return `
+                <button 
+                  type="button" 
+                  onclick="switchAccountTab('${item.id}')" 
+                  class="w-full flex items-center justify-between px-4 py-3 rounded-xl text-xs font-bold transition-all ${active ? 'bg-black text-white shadow-sm' : 'text-neutral-700 hover:bg-neutral-100'}"
+                >
+                  <span class="flex items-center gap-2.5">
+                    <i data-lucide="${item.icon}" class="w-4 h-4"></i>
+                    <span>${item.label}</span>
+                  </span>
+                  ${typeof item.count === "number" ? `
+                    <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-full ${active ? 'bg-white/20 text-white' : 'bg-neutral-200 text-neutral-800'}">${item.count}</span>
+                  ` : ""}
                 </button>
+              `;
+            }).join("")}
+          </nav>
+
+          <div class="mt-6 pt-5 border-t border-neutral-100">
+            <button type="button" onclick="logoutUser()" class="w-full flex items-center justify-center gap-2 text-xs font-bold text-red-600 hover:bg-red-50 border border-red-200 py-2.5 rounded-xl transition">
+              <i data-lucide="log-out" class="w-4 h-4"></i>
+              <span>Cerrar Sesión</span>
+            </button>
+          </div>
+        </aside>
+
+        <!-- CONTENIDO PRINCIPAL DE LA SECCIÓN (9 cols) -->
+        <section class="lg:col-span-9 bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8 shadow-xs">
+          
+          ${!state.schemaReady ? `
+            <div class="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-900 space-y-1">
+              <p class="font-extrabold">Falta ejecutar el SQL de tablas en Supabase:</p>
+              <p>Ejecuta <code>supabase-schema.sql</code> en tu SQL Editor de Supabase para habilitar tablas de perfil, favoritos, carrito e historial.</p>
+            </div>
+          ` : ""}
+
+          <div id="account-feedback" class="hidden mb-5 p-3.5 rounded-xl text-xs font-semibold"></div>
+
+          ${state.accountTab === "profile" ? `
+            <div>
+              <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-neutral-100 mb-6">
+                <div>
+                  <span class="text-[11px] font-bold uppercase tracking-widest text-neutral-400">Configuración Personal</span>
+                  <h1 class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-0.5">MI PERFIL Y FOTO</h1>
+                </div>
+              </div>
+
+              <!-- Resumen rápido -->
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+                <div class="p-4 rounded-2xl bg-neutral-50 border border-neutral-200 cursor-pointer hover:border-black transition" onclick="switchAccountTab('orders')">
+                  <span class="text-[11px] font-bold uppercase text-neutral-500">Pedidos Realizados</span>
+                  <p class="font-heading font-black text-2xl text-neutral-900 mt-1">${state.orders.length}</p>
+                </div>
+                <div class="p-4 rounded-2xl bg-neutral-50 border border-neutral-200 cursor-pointer hover:border-black transition" onclick="switchAccountTab('favorites')">
+                  <span class="text-[11px] font-bold uppercase text-neutral-500">Productos Favoritos</span>
+                  <p class="font-heading font-black text-2xl text-neutral-900 mt-1">${favProducts.length}</p>
+                </div>
+                <div class="p-4 rounded-2xl bg-neutral-50 border border-neutral-200 cursor-pointer hover:border-black transition" onclick="switchAccountTab('cart')">
+                  <span class="text-[11px] font-bold uppercase text-neutral-500">Artículos en Bolsa</span>
+                  <p class="font-heading font-black text-2xl text-neutral-900 mt-1">${totalCartUnits}</p>
+                </div>
+              </div>
+
+              <!-- Bloque de Foto de Perfil -->
+              <div class="p-5 sm:p-6 rounded-2xl bg-neutral-50 border border-neutral-200 mb-8">
+                <h3 class="font-heading font-black text-sm uppercase tracking-wider text-neutral-900 mb-4">Foto de Perfil</h3>
+                <div class="flex flex-col sm:flex-row items-start sm:items-center gap-6">
+                  <div class="flex-shrink-0">${avatarBlock}</div>
+                  <div class="flex-1 space-y-3">
+                    <div class="flex flex-wrap items-center gap-2.5">
+                      <button type="button" onclick="triggerAvatarPicker()" class="btn-jeydixon-black py-2.5 px-5 text-xs uppercase tracking-wider flex items-center gap-2">
+                        <i data-lucide="upload" class="w-4 h-4"></i>
+                        <span>Subir Foto desde PC / Móvil</span>
+                      </button>
+                      ${avatarUrl ? `
+                        <button type="button" onclick="removeUserAvatar()" class="btn-jeydixon-outline py-2.5 px-4 text-xs">
+                          Quitar foto
+                        </button>
+                      ` : ""}
+                    </div>
+                    <div>
+                      <span class="text-[11px] font-bold text-neutral-500 block mb-2">O elige un avatar rápido:</span>
+                      <div class="flex items-center gap-2.5">
+                        ${presetAvatars.map(url => `
+                          <button type="button" onclick="setPresetAvatar('${url}')" class="w-10 h-10 rounded-full overflow-hidden border-2 ${avatarUrl === url ? 'border-black scale-110' : 'border-neutral-300 hover:border-black'} transition">
+                            <img src="${url}" alt="Avatar" class="w-full h-full object-cover" />
+                          </button>
+                        `).join("")}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Formulario de Datos Personales -->
+              <form onsubmit="submitProfileForm(event)" class="space-y-4">
+                <h3 class="font-heading font-black text-sm uppercase tracking-wider text-neutral-900">Datos de Contacto y Envío</h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Nombre completo</label>
+                    <input id="prof-name" type="text" required value="${(state.profile && state.profile.full_name) || displayName}" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Correo electrónico</label>
+                    <input type="email" disabled value="${state.user.email}" class="w-full px-4 py-3 rounded-xl border border-neutral-200 bg-neutral-100 text-neutral-500 text-sm cursor-not-allowed" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Teléfono / WhatsApp</label>
+                    <input id="prof-phone" type="tel" value="${(state.profile && state.profile.phone) || ''}" placeholder="987 654 321" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Ciudad / Dirección de envío</label>
+                    <input id="prof-city" type="text" value="${(state.profile && state.profile.city) || 'Lima'}" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+                  </div>
+                </div>
+                <div class="pt-2">
+                  <button type="submit" class="btn-jeydixon-black py-3 px-7 text-xs uppercase tracking-wider font-black shadow-md">
+                    Guardar Cambios del Perfil
+                  </button>
+                </div>
+              </form>
+            </div>
+          ` : state.accountTab === "orders" ? `
+            <div>
+              <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-neutral-100 mb-6">
+                <div>
+                  <span class="text-[11px] font-bold uppercase tracking-widest text-neutral-400">Registro Permanente en Supabase</span>
+                  <h1 class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-0.5">HISTORIAL DE COMPRAS (${state.orders.length})</h1>
+                </div>
+                <a href="index.html#seccion-catalogo" class="btn-jeydixon-outline text-xs py-2 px-4">Seguir comprando</a>
+              </div>
+
+              <div class="space-y-5">
+                ${sessionStorage.getItem("jeydixon_last_wa_url") ? `
+                  <div class="p-4 rounded-2xl bg-green-50 border border-green-200 flex flex-wrap items-center justify-between gap-3 text-xs text-green-900">
+                    <div>
+                      <strong class="block text-sm">¡Tu pedido fue generado como Pendiente!</strong>
+                      <span>Envía el detalle a nuestro WhatsApp oficial (+51 981 280 225) para que el administrador lo confirme y acredite tus puntos JeyClub.</span>
+                    </div>
+                    <a href="${escapeHTML(sessionStorage.getItem("jeydixon_last_wa_url"))}" target="_blank" rel="noopener noreferrer" class="btn-jeydixon-black py-2.5 px-4 text-xs font-black whitespace-nowrap">
+                      Abrir WhatsApp con mi pedido →
+                    </a>
+                  </div>
+                ` : ""}
+                ${state.orders.length === 0 ? `
+                  <div class="py-14 text-center bg-neutral-50 rounded-2xl border border-neutral-200">
+                    <i data-lucide="package" class="w-12 h-12 text-neutral-400 mx-auto mb-3"></i>
+                    <h4 class="font-heading font-bold text-base text-neutral-900">Aún no tienes compras registradas</h4>
+                    <p class="text-xs text-neutral-500 mt-1 mb-5">Cuando generes un pedido desde el carrito, aparecerá aquí como Pendiente hasta que el administrador lo apruebe.</p>
+                    <a href="index.html#seccion-catalogo" class="btn-jeydixon-black text-xs py-2.5 px-6">Explorar Tienda</a>
+                  </div>
+                ` : state.orders.map(order => {
+                  const st = order.status || "Pendiente";
+                  const isPending = st === "Pendiente";
+                  const badgeCls = isPending
+                    ? "bg-amber-100 text-amber-900 border border-amber-300"
+                    : st === "Cancelado"
+                      ? "bg-red-100 text-red-800"
+                      : "bg-green-100 text-green-800";
+                  const ptsVal = Number(order.points_earned || calculateJeyClubPointsForPurchase(order.total || 0));
+                  return `
+                  <div class="rounded-2xl border border-neutral-200 overflow-hidden bg-white shadow-xs">
+                    <div class="bg-neutral-50 px-5 py-4 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                      <div class="space-y-0.5">
+                        <div class="flex flex-wrap items-center gap-2.5">
+                          <span class="font-mono font-black text-sm text-neutral-900">${escapeHTML(order.order_number)}</span>
+                          <span class="${badgeCls} font-bold px-2.5 py-0.5 rounded-full text-[11px]">${escapeHTML(st)}</span>
+                        </div>
+                        <p class="text-neutral-500">${new Date(order.created_at).toLocaleString("es-PE")} · Envío a: <strong class="text-neutral-700">${escapeHTML(order.shipping_address || "Lima, Perú")}</strong></p>
+                        <p class="text-[11px] font-semibold ${isPending ? "text-amber-800" : "text-green-700"}">
+                          ${isPending
+                            ? `Esperando confirmación del administrador · +${ptsVal} pts JeyClub se sumarán al aprobarse.`
+                            : `Compra aprobada · +${ptsVal} pts JeyClub acreditados.`}
+                        </p>
+                      </div>
+                      <div class="text-right">
+                        <span class="text-[11px] text-neutral-500 block">Total</span>
+                        <span class="font-heading font-black text-lg text-neutral-900">${formatPrice(Number(order.total))}</span>
+                      </div>
+                    </div>
+                    <div class="p-5 divide-y divide-neutral-100">
+                      ${(order.items || []).map(it => {
+                        const baseProd = PRODUCTS.find(p => p.id === it.product_id);
+                        const itemSku = it.sku || baseProd?.sku || "—";
+                        return `
+                        <div class="py-3 first:pt-0 last:pb-0 flex items-center gap-4">
+                          <img src="${escapeHTML(it.image)}" alt="${escapeHTML(it.product_name)}" class="w-16 h-16 rounded-xl object-cover bg-neutral-100 cursor-pointer flex-shrink-0" onclick="goToProduct('${it.product_id}')" />
+                          <div class="flex-1 min-w-0">
+                            <span class="text-[10px] font-bold uppercase text-neutral-400">${escapeHTML(it.brand)} · SKU: ${escapeHTML(itemSku)}</span>
+                            <h5 class="font-heading font-black text-sm text-neutral-900 truncate cursor-pointer hover:underline" onclick="goToProduct('${it.product_id}')">${escapeHTML(it.product_name)}</h5>
+                            <p class="text-xs text-neutral-500">Talla: ${escapeHTML(it.size)} · Color: ${escapeHTML(it.color)} · Cantidad: ${it.quantity}</p>
+                          </div>
+                          <div class="text-right">
+                            <span class="font-heading font-bold text-sm text-neutral-900">${formatPrice(Number(it.unit_price) * it.quantity)}</span>
+                          </div>
+                        </div>
+                      `;
+                      }).join("")}
+                    </div>
+                  </div>
+                `;
+                }).join("")}
               </div>
             </div>
-          `).join("")}
-        </div>
-      ` : state.accountTab === "profile" ? `
-        <form onsubmit="submitProfileForm(event)" class="space-y-4">
-          <div>
-            <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Nombre completo</label>
-            <input id="prof-name" type="text" required value="${(state.profile && state.profile.full_name) || ''}" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          ` : state.accountTab === "favorites" ? `
             <div>
-              <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Teléfono / WhatsApp</label>
-              <input id="prof-phone" type="tel" value="${(state.profile && state.profile.phone) || ''}" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+              <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-neutral-100 mb-6">
+                <div>
+                  <span class="text-[11px] font-bold uppercase tracking-widest text-neutral-400">Guardados en tu Cuenta</span>
+                  <h1 class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-0.5">MIS FAVORITOS (${favProducts.length})</h1>
+                </div>
+                <a href="index.html#seccion-catalogo" class="btn-jeydixon-outline text-xs py-2 px-4">Descubrir más</a>
+              </div>
+
+              ${favProducts.length === 0 ? `
+                <div class="py-14 text-center bg-neutral-50 rounded-2xl border border-neutral-200">
+                  <i data-lucide="heart" class="w-12 h-12 text-neutral-400 mx-auto mb-3"></i>
+                  <h4 class="font-heading font-bold text-base text-neutral-900">Tu lista de favoritos está vacía</h4>
+                  <p class="text-xs text-neutral-500 mt-1 mb-5">Marca el corazón en cualquier zapatilla, prenda o perfume para verlo aquí siempre.</p>
+                  <a href="index.html#seccion-catalogo" class="btn-jeydixon-black text-xs py-2.5 px-6">Ir al Catálogo</a>
+                </div>
+              ` : `
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  ${favProducts.map(prod => `
+                    <div class="flex gap-4 p-4 rounded-2xl border border-neutral-200 hover:border-black transition bg-white">
+                      <img src="${prod.image}" alt="${prod.name}" class="w-24 h-24 rounded-xl object-cover bg-neutral-100 cursor-pointer flex-shrink-0" onclick="goToProduct('${prod.id}')" />
+                      <div class="flex-1 min-w-0 flex flex-col justify-between">
+                        <div>
+                          <span class="text-[10px] font-bold uppercase text-neutral-500">${prod.brand} · ${prod.category}</span>
+                          <h4 class="font-heading font-black text-sm text-neutral-900 truncate cursor-pointer hover:underline" onclick="goToProduct('${prod.id}')">${prod.name}</h4>
+                          <span class="font-heading font-black text-sm text-neutral-900 block mt-1">${formatPrice(prod.price)}</span>
+                        </div>
+                        <div class="flex items-center gap-2 mt-3">
+                          <button type="button" onclick="quickAddToCart('${prod.id}')" class="btn-jeydixon-black py-1.5 px-3.5 text-[11px]">Añadir</button>
+                          <a href="product.html?id=${encodeURIComponent(prod.id)}" class="text-[11px] font-bold underline text-neutral-700 hover:text-black px-2">Ver</a>
+                          <button type="button" onclick="toggleWishlist('${prod.id}')" class="ml-auto p-1.5 text-neutral-400 hover:text-red-600" title="Quitar de favoritos">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  `).join("")}
+                </div>
+              `}
             </div>
+          ` : state.accountTab === "cart" ? `
             <div>
-              <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1">Ciudad / Dirección de envío</label>
-              <input id="prof-city" type="text" value="${(state.profile && state.profile.city) || 'Lima'}" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+              <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-neutral-100 mb-6">
+                <div>
+                  <span class="text-[11px] font-bold uppercase tracking-widest text-neutral-400">Sincronizado en la Nube</span>
+                  <h1 class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-0.5">MI BOLSA GUARDADA (${totalCartUnits})</h1>
+                </div>
+                ${state.cart.length > 0 ? `
+                  <button type="button" onclick="openCart()" class="btn-jeydixon-black text-xs py-2.5 px-5 uppercase tracking-wider">
+                    Abrir Bolsa y Pagar · ${formatPrice(cartSubtotal)}
+                  </button>
+                ` : ""}
+              </div>
+
+              ${state.cart.length === 0 ? `
+                <div class="py-14 text-center bg-neutral-50 rounded-2xl border border-neutral-200">
+                  <i data-lucide="shopping-bag" class="w-12 h-12 text-neutral-400 mx-auto mb-3"></i>
+                  <h4 class="font-heading font-bold text-base text-neutral-900">Tu bolsa guardada está vacía</h4>
+                  <p class="text-xs text-neutral-500 mt-1 mb-5">Todo lo que agregues al carrito quedará guardado en tu cuenta aunque cierres el navegador.</p>
+                  <a href="index.html#seccion-catalogo" class="btn-jeydixon-black text-xs py-2.5 px-6">Ir a Comprar</a>
+                </div>
+              ` : `
+                <div class="space-y-3">
+                  ${state.cart.map(item => `
+                    <div class="flex items-center gap-4 p-4 rounded-2xl border border-neutral-200 bg-white">
+                      <img src="${item.image}" alt="${item.name}" class="w-20 h-20 rounded-xl object-cover bg-neutral-100 cursor-pointer flex-shrink-0" onclick="goToProduct('${item.id}')" />
+                      <div class="flex-1 min-w-0">
+                        <span class="text-[10px] font-bold uppercase text-neutral-500">${item.brand} · ${item.category}</span>
+                        <h4 class="font-heading font-black text-sm text-neutral-900 truncate cursor-pointer hover:underline" onclick="goToProduct('${item.id}')">${item.name}</h4>
+                        <p class="text-xs text-neutral-500 mt-0.5">Talla: ${item.size} · ${item.color} · Cantidad: ${item.quantity}</p>
+                      </div>
+                      <div class="text-right">
+                        <span class="font-heading font-black text-sm text-neutral-900 block">${formatPrice(item.price * item.quantity)}</span>
+                        <button type="button" onclick="openCart()" class="text-[11px] font-bold underline text-neutral-600 hover:text-black mt-1">Editar en bolsa</button>
+                      </div>
+                    </div>
+                  `).join("")}
+                </div>
+              `}
             </div>
-          </div>
-          <button type="submit" class="btn-jeydixon-black py-3 px-6 text-xs uppercase tracking-wider font-black">
-            Guardar Datos del Perfil
-          </button>
-        </form>
-      ` : `
-        <form onsubmit="submitUpdatePasswordForm(event)" class="space-y-4">
-          <p class="text-xs text-neutral-600">Actualiza tu contraseña de acceso. Por seguridad, Supabase la cifra antes de guardarla.</p>
-          <div>
-            <div class="flex justify-between items-center mb-1">
-              <label class="text-xs font-bold uppercase tracking-wider text-neutral-700">Nueva contraseña (mín. 6 caracteres)</label>
-              <button type="button" onclick="togglePasswordVisibility('sec-new-pass', this)" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Mostrar</button>
+          ` : state.accountTab === "jeyclub" ? `
+            <div class="space-y-6">
+              <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-neutral-100">
+                <div>
+                  <span class="text-[11px] font-bold uppercase tracking-widest text-amber-700">Programa Oficial de Fidelización</span>
+                  <h1 class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-0.5">MI MEMBRESÍA JEYCLUB</h1>
+                </div>
+                <a href="jeyclub.html" class="btn-jeydixon-outline text-xs py-2 px-4">Ver Página JeyClub</a>
+              </div>
+
+              <!-- Tarjeta de Puntos y Nivel Actual -->
+              <div class="bg-[#111111] text-white rounded-3xl p-6 sm:p-8 shadow-lg">
+                <div class="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <span class="inline-flex items-center gap-1.5 text-[11px] font-black bg-[#c5a059] text-black px-3 py-1 rounded-full uppercase mb-3">
+                      <i data-lucide="crown" class="w-3.5 h-3.5"></i>
+                      Miembro Activo · ${jeyStatus.current.title}
+                    </span>
+                    <div class="jeydixon-heavy text-4xl sm:text-5xl text-white">
+                      ${jeyPts.toLocaleString("es-PE")} <span class="text-xl text-[#c5a059]">PUNTOS</span>
+                    </div>
+                  </div>
+                  <div class="text-left sm:text-right text-xs text-neutral-300 max-w-xs">
+                    ${jeyStatus.nextLevel
+                      ? `<p>Te faltan <strong class="text-white">${jeyStatus.pointsToNext.toLocaleString("es-PE")} puntos</strong> para alcanzar el <strong class="text-[#c5a059]">${jeyStatus.nextLevel.title}</strong> (${jeyStatus.nextLevel.rangeLabel}).</p>`
+                      : `<p class="text-[#c5a059] font-bold">¡Has alcanzado el nivel máximo de JeyClub en Perú!</p>`}
+                  </div>
+                </div>
+
+                <div class="mt-5 w-full h-3 bg-neutral-800 rounded-full overflow-hidden">
+                  <div class="h-full bg-[#c5a059] rounded-full transition-all duration-500" style="width: ${jeyStatus.progressPct}%"></div>
+                </div>
+
+                <div class="mt-5 pt-4 border-t border-neutral-800 flex flex-wrap items-center justify-between gap-3 text-xs text-neutral-300">
+                  <span><strong class="text-white">Beneficio de tu nivel:</strong> ${jeyStatus.current.benefit}</span>
+                  <span class="text-neutral-400">Vigencia: 12 meses</span>
+                </div>
+              </div>
+
+              <!-- Cómo seguir sumando -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="p-4 rounded-2xl bg-neutral-50 border border-neutral-200">
+                  <span class="text-[10px] font-black bg-green-100 text-green-800 px-2 py-0.5 rounded-full uppercase">Acreditado</span>
+                  <h4 class="font-heading font-black text-sm text-neutral-900 mt-2">+300 pts Registro</h4>
+                  <p class="text-[11px] text-neutral-600 mt-1">Bono instantáneo al unirte gratis.</p>
+                </div>
+                <div class="p-4 rounded-2xl bg-neutral-50 border border-neutral-200">
+                  <span class="text-[10px] font-black ${hasJeyClubProfileBonus() ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"} px-2 py-0.5 rounded-full uppercase">${hasJeyClubProfileBonus() ? "Acreditado" : "Disponible"}</span>
+                  <h4 class="font-heading font-black text-sm text-neutral-900 mt-2">+100 pts Perfil</h4>
+                  <p class="text-[11px] text-neutral-600 mt-1">${hasJeyClubProfileBonus() ? "Datos completos guardados." : '<button type="button" onclick="switchAccountTab(\'profile\')" class="underline font-bold text-black">Completa tu perfil aquí</button>.'}</p>
+                </div>
+                <div class="p-4 rounded-2xl bg-neutral-50 border border-neutral-200">
+                  <span class="text-[10px] font-black bg-black text-white px-2 py-0.5 rounded-full uppercase">${state.pointsPerUsd} pts / $1 USD</span>
+                  <h4 class="font-heading font-black text-sm text-neutral-900 mt-2">Tus Compras</h4>
+                  <p class="text-[11px] text-neutral-600 mt-1">5 pts por cada $1 USD (S/ ${state.exchangeRate.toFixed(2)} hoy). Web y tiendas.</p>
+                </div>
+                <div class="p-4 rounded-2xl bg-neutral-50 border border-neutral-200">
+                  <span class="text-[10px] font-black bg-neutral-900 text-amber-300 px-2 py-0.5 rounded-full uppercase">+50 pts c/u</span>
+                  <h4 class="font-heading font-black text-sm text-neutral-900 mt-2">Tus Reseñas</h4>
+                  <p class="text-[11px] text-neutral-600 mt-1">Opina en cualquier producto de la tienda.</p>
+                </div>
+              </div>
+
+              <!-- Tabla Física de Niveles y Beneficios -->
+              <div>
+                <h3 class="font-heading font-black text-lg text-neutral-900 mb-3">Tabla de Niveles y Beneficios JeyClub</h3>
+                ${renderJeyClubLevelsTableHTML(jeyPts, true)}
+                <p class="mt-3 text-[11px] text-neutral-500 leading-relaxed">
+                  <strong>Tipo de cambio oficial del día:</strong> 1 USD = S/ ${state.exchangeRate.toFixed(2)} PEN (equivalente a ${state.pointsPerUsd} puntos JeyClub por cada $1.00 USD o cada S/ ${state.exchangeRate.toFixed(2)} de compra).
+                  Los puntos tienen vigencia de 12 meses, no son canjeables directamente por dinero ni transferibles.
+                </p>
+              </div>
             </div>
-            <input id="sec-new-pass" type="password" required minlength="6" placeholder="••••••••" class="w-full px-4 py-2.5 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
-          </div>
-          <button type="submit" class="btn-jeydixon-black py-3 px-6 text-xs uppercase tracking-wider font-black">
-            Actualizar Contraseña
-          </button>
-        </form>
-      `}
+          ` : state.accountTab === "admin" && isAdmin ? `
+            <div class="space-y-6">
+              <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-neutral-100">
+                <div>
+                  <span class="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest bg-amber-100 text-amber-900 px-2.5 py-0.5 rounded-full">Acceso Exclusivo Administrador</span>
+                  <h1 class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1">TIPO DE CAMBIO Y PUNTOS</h1>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <a href="admin.html" class="btn-jeydixon-black text-xs py-2 px-4 uppercase tracking-wider font-black">Abrir Dashboard Completo →</a>
+                  <span class="text-xs font-mono font-bold bg-neutral-100 text-neutral-800 px-3 py-1.5 rounded-full border border-neutral-200">
+                    ${escapeHTML(state.user.email)}
+                  </span>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="bg-[#111111] text-white rounded-2xl p-6">
+                  <span class="text-[10px] font-bold uppercase tracking-widest text-neutral-400 block">Tipo de Cambio Vigente</span>
+                  <div class="jeydixon-heavy text-3xl sm:text-4xl text-[#c5a059] mt-1">
+                    1 USD = S/ ${state.exchangeRate.toFixed(2)}
+                  </div>
+                  <p class="text-xs text-neutral-300 mt-2">
+                    Por cada compra equivalente a <strong>$1.00 USD</strong> (o <strong>S/ ${state.exchangeRate.toFixed(2)} PEN</strong>) el cliente acumula <strong>${state.pointsPerUsd} puntos JeyClub</strong>.
+                  </p>
+                </div>
+
+                <div class="bg-neutral-50 rounded-2xl border border-neutral-200 p-6 flex flex-col justify-between">
+                  <div>
+                    <span class="text-[10px] font-bold uppercase tracking-widest text-neutral-500 block">Simulador Rápido al Tipo de Cambio Actual</span>
+                    <ul class="mt-3 space-y-2 text-xs text-neutral-700">
+                      <li class="flex justify-between"><span>Compra de <strong>$1.00 USD</strong> (S/ ${state.exchangeRate.toFixed(2)}):</span> <strong class="text-black">+5 pts</strong></li>
+                      <li class="flex justify-between"><span>Compra de <strong>$10.00 USD</strong> (S/ ${(10 * state.exchangeRate).toFixed(2)}):</span> <strong class="text-black">+50 pts</strong></li>
+                      <li class="flex justify-between"><span>Compra de <strong>S/ 349.00</strong> ($ ${(349 / state.exchangeRate).toFixed(2)} USD):</span> <strong class="text-black">+${calculateJeyClubPointsForPurchase(349)} pts</strong></li>
+                    </ul>
+                  </div>
+                  <div class="mt-3 pt-3 border-t border-neutral-200 text-[11px] text-neutral-500">
+                    ${state.storeSettingsReady
+                      ? "Conectado a Supabase (`public.store_settings` con RLS exclusivo de administrador)."
+                      : "Ejecuta `supabase-schema.sql` en Supabase SQL Editor para sincronizar este valor globalmente entre todos los visitantes."}
+                  </div>
+                </div>
+              </div>
+
+              <form id="admin-rate-form" onsubmit="submitAdminExchangeRateForm(event)" class="bg-white rounded-2xl border border-neutral-200 p-6 max-w-lg space-y-4">
+                <div>
+                  <label for="admin-rate-input" class="block text-xs font-bold uppercase tracking-wider text-neutral-800 mb-1.5">
+                    Nuevo tipo de cambio del día (Soles por $1.00 USD)
+                  </label>
+                  <div class="flex items-center gap-3">
+                    <span class="font-heading font-black text-sm text-neutral-500">1 USD = S/</span>
+                    <input
+                      id="admin-rate-input"
+                      type="number"
+                      step="0.01"
+                      min="1"
+                      max="20"
+                      required
+                      value="${state.exchangeRate.toFixed(2)}"
+                      class="w-36 px-4 py-2.5 rounded-xl border border-neutral-300 font-heading font-black text-base focus:outline-none focus:border-black"
+                    />
+                    <span class="text-xs font-bold text-neutral-500">PEN</span>
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                  <button id="admin-rate-save-btn" type="submit" class="btn-jeydixon-black py-3 px-6 text-xs uppercase tracking-wider font-black">
+                    Guardar Tipo de Cambio Oficial
+                  </button>
+                  <button type="button" onclick="resetAdminExchangeRate()" class="btn-jeydixon-outline py-3 px-4 text-xs font-bold">
+                    Restaurar a S/ 3.49
+                  </button>
+                </div>
+              </form>
+            </div>
+          ` : `
+            <div>
+              <div class="pb-5 border-b border-neutral-100 mb-6">
+                <span class="text-[11px] font-bold uppercase tracking-widest text-neutral-400">Seguridad de Cuenta</span>
+                <h1 class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-0.5">CAMBIAR CONTRASEÑA</h1>
+              </div>
+
+              <form onsubmit="submitUpdatePasswordForm(event)" class="max-w-lg space-y-4">
+                <p class="text-xs text-neutral-600 leading-relaxed">
+                  Actualiza tu contraseña de acceso en cualquier momento. Supabase Auth cifra tu clave de forma segura antes de almacenarla.
+                </p>
+                <div>
+                  <div class="flex justify-between items-center mb-1">
+                    <label class="text-xs font-bold uppercase tracking-wider text-neutral-700">Nueva contraseña (mín. 6 caracteres)</label>
+                    <button type="button" onclick="togglePasswordVisibility('sec-new-pass', this)" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Mostrar</button>
+                  </div>
+                  <input id="sec-new-pass" type="password" required minlength="6" placeholder="••••••••" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+                </div>
+                <div>
+                  <div class="flex justify-between items-center mb-1">
+                    <label class="text-xs font-bold uppercase tracking-wider text-neutral-700">Confirmar nueva contraseña</label>
+                    <button type="button" onclick="togglePasswordVisibility('sec-new-pass-confirm', this)" class="text-[11px] font-bold text-neutral-500 hover:text-black underline">Mostrar</button>
+                  </div>
+                  <input id="sec-new-pass-confirm" type="password" required minlength="6" placeholder="••••••••" class="w-full px-4 py-3 rounded-xl border border-neutral-300 text-sm focus:outline-none focus:border-black" />
+                </div>
+                <button type="submit" class="btn-jeydixon-black py-3.5 px-7 text-xs uppercase tracking-wider font-black shadow-md">
+                  Actualizar Contraseña
+                </button>
+              </form>
+            </div>
+          `}
+
+        </section>
+      </div>
     `;
   }
 
@@ -1798,8 +4250,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const box = document.getElementById(boxId);
     if (!box) return;
     box.className = isError
-      ? "mb-4 p-3 rounded-xl text-xs font-semibold bg-red-50 text-red-700 border border-red-200 block"
-      : "mb-4 p-3 rounded-xl text-xs font-semibold bg-green-50 text-green-800 border border-green-200 block";
+      ? "mb-4 p-3.5 rounded-xl text-xs font-semibold bg-red-50 text-red-700 border border-red-200 block"
+      : "mb-4 p-3.5 rounded-xl text-xs font-semibold bg-green-50 text-green-800 border border-green-200 block";
     box.textContent = msg;
   }
 
@@ -1819,7 +4271,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (error) {
       showAuthFeedback(
         error.message.includes("Email not confirmed")
-          ? "Tu correo aún no está confirmado. Revisa tu bandeja de entrada (o desactiva 'Confirm email' en Supabase Auth)."
+          ? "Tu correo aún no está confirmado. Revisa tu bandeja de entrada."
           : "Correo o contraseña incorrectos.",
         true
       );
@@ -1828,8 +4280,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (data && data.user) {
       await handleSignedInUser(data.user);
-      showToast("¡Bienvenido de vuelta! Tu carrito y favoritos fueron sincronizados.");
-      renderAccountModalContent();
+      if (state.nextRoute === "checkout") {
+        window.location.href = "index.html?openCart=1";
+        return;
+      }
+      showToast("¡Bienvenido! Tu perfil, favoritos y carrito están sincronizados.");
+      renderAccountPage();
       initIcons();
     }
   };
@@ -1853,16 +4309,25 @@ document.addEventListener("DOMContentLoaded", () => {
     const btn = document.getElementById("reg-submit-btn");
     if (btn) { btn.disabled = true; btn.textContent = "Creando cuenta..."; }
 
+    const completeProfile = Boolean(fullName && phone && city);
+    const startingPoints = completeProfile ? 400 : 300;
     const { data, error } = await sb.auth.signUp({
       email,
       password,
       options: {
-        data: { full_name: fullName, phone, city },
-        emailRedirectTo: new URL("index.html", window.location.href).href
+        data: {
+          full_name: fullName,
+          phone,
+          city,
+          jeyclub_points: startingPoints,
+          jeyclub_profile_bonus: completeProfile,
+          jeyclub_reviews: []
+        },
+        emailRedirectTo: new URL("account.html", window.location.href).href
       }
     });
 
-    if (btn) { btn.disabled = false; btn.textContent = "Crear Cuenta y Guardar Mi Carrito"; }
+    if (btn) { btn.disabled = false; btn.textContent = "Crear Cuenta y Entrar"; }
 
     if (error) {
       showAuthFeedback(error.message || "No se pudo registrar la cuenta.", true);
@@ -1871,8 +4336,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (data && data.session && data.user) {
       await handleSignedInUser(data.user);
-      showToast("¡Cuenta creada! Tu sesión quedó guardada.");
-      renderAccountModalContent();
+      if (state.nextRoute === "checkout") {
+        window.location.href = "index.html?openCart=1";
+        return;
+      }
+      showToast(`¡Cuenta creada! Bienvenido a JeyClub (+${startingPoints} pts).`);
+      renderAccountPage();
       initIcons();
     } else {
       showAuthFeedback(
@@ -1887,7 +4356,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!sb) return;
     const email = document.getElementById("reset-email").value.trim();
     const { error } = await sb.auth.resetPasswordForEmail(email, {
-      redirectTo: new URL("index.html", window.location.href).href
+      redirectTo: new URL("account.html?tab=security", window.location.href).href
     });
     if (error) {
       showAuthFeedback(error.message, true);
@@ -1902,6 +4371,29 @@ document.addEventListener("DOMContentLoaded", () => {
     const fullName = document.getElementById("prof-name").value.trim();
     const phone = document.getElementById("prof-phone").value.trim();
     const city = document.getElementById("prof-city").value.trim() || "Lima";
+
+    const awardBonus = Boolean(fullName && phone && city && !hasJeyClubProfileBonus());
+    const nextPoints = getUserJeyClubPoints() + (awardBonus ? 100 : 0);
+    const nextBonusState = hasJeyClubProfileBonus() || awardBonus;
+
+    const { data: updUser } = await sb.auth.updateUser({
+      data: {
+        full_name: fullName,
+        phone,
+        city,
+        jeyclub_points: nextPoints,
+        jeyclub_profile_bonus: nextBonusState
+      }
+    });
+    if (updUser && updUser.user) {
+      state.user = updUser.user;
+    }
+    updateHeaderAuthUI();
+    if (awardBonus) {
+      setTimeout(() => {
+        showToast("¡Perfil completo! Ganaste +100 pts extra en JeyClub.");
+      }, 150);
+    }
 
     const { data, error } = await sb
       .from("profiles")
@@ -1922,23 +4414,35 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    state.profile = data;
+    state.profile = { ...data, avatar_url: getUserAvatarUrl() };
     updateHeaderAuthUI();
-    showAuthFeedback("✓ Datos de perfil actualizados en Supabase.", false, "account-feedback");
+    renderAccountPage();
+    initIcons();
+    showAuthFeedback("✓ Datos de perfil guardados correctamente en Supabase.", false, "account-feedback");
   };
 
   window.submitUpdatePasswordForm = async function(e) {
     e.preventDefault();
     if (!sb || !state.user) return;
     const newPassword = document.getElementById("sec-new-pass").value;
+    const confirmPassword = document.getElementById("sec-new-pass-confirm").value;
+
+    if (newPassword !== confirmPassword) {
+      showAuthFeedback("Las contraseñas no coinciden.", true, "account-feedback");
+      showToast("Las contraseñas no coinciden.");
+      return;
+    }
 
     const { error } = await sb.auth.updateUser({ password: newPassword });
     if (error) {
       showAuthFeedback(error.message, true, "account-feedback");
+      showToast(error.message || "No se pudo actualizar la contraseña.");
       return;
     }
     document.getElementById("sec-new-pass").value = "";
+    document.getElementById("sec-new-pass-confirm").value = "";
     showAuthFeedback("✓ Contraseña actualizada correctamente.", false, "account-feedback");
+    showToast("Contraseña actualizada correctamente.");
   };
 
   window.logoutUser = async function() {
@@ -1949,8 +4453,12 @@ document.addEventListener("DOMContentLoaded", () => {
     state.profile = null;
     state.orders = [];
     updateHeaderAuthUI();
-    closeAccountModal();
     showToast("Has cerrado sesión.");
+    if (document.getElementById("account-page-container")) {
+      state.authTab = "login";
+      renderAccountPage();
+      initIcons();
+    }
   };
 
   // ==========================================================
@@ -2031,7 +4539,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 <span class="text-[10px] uppercase font-bold text-neutral-500">${p.brand} · ${p.category}</span>
                 <h4 class="font-heading font-black text-sm text-neutral-900 truncate">${p.name}</h4>
                 <p class="text-xs text-neutral-500 truncate">${p.subtitle}</p>
-                <span class="font-black text-sm text-neutral-900 mt-1 block">S/ ${p.price.toFixed(2)}</span>
+                <span class="font-black text-sm text-neutral-900 mt-1 block">${formatPrice(p.price)}</span>
               </div>
               <button onclick="event.stopPropagation(); quickAddToCart('${p.id}'); closeSearch();" class="btn-jeydixon-black py-1.5 px-3 text-xs uppercase font-bold">
                 Añadir
@@ -2090,7 +4598,6 @@ document.addEventListener("DOMContentLoaded", () => {
       if (e.key === "Escape") {
         closeSearch();
         closeCart();
-        closeAccountModal();
       }
     });
   }
@@ -2146,10 +4653,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
       // Exigir cuenta para guardar historial real en Supabase (conservando su carrito)
       if (!state.user) {
-        state.pendingCheckout = true;
         closeCart();
-        openAccountModal("login");
-        showToast("Inicia sesión o crea tu cuenta para registrar tu compra en tu historial.");
+        window.location.href = "account.html?tab=login&next=checkout";
         return;
       }
 
@@ -2158,48 +4663,93 @@ document.addEventListener("DOMContentLoaded", () => {
       const shippingFee = subtotal >= state.freeShippingThreshold ? 0 : 15.00;
       const total = Math.max(0, subtotal - discount + shippingFee);
       const orderNumber = `JX-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
-      const shippingCity = (state.profile && state.profile.city) || "Lima, Perú";
+      const shippingCity = (state.profile && state.profile.city) || state.user.user_metadata?.city || "Lima, Perú";
+      const customerName = (state.profile && state.profile.full_name) || state.user.user_metadata?.full_name || state.user.email.split("@")[0];
+      const customerEmail = state.user.email || "";
+      const customerPhone = (state.profile && state.profile.phone) || state.user.user_metadata?.phone || "No registrado";
+      const customerNotes = document.getElementById("cart-order-notes")?.value.trim() || "";
+      const pendingPts = calculateJeyClubPointsForPurchase(total);
 
       checkoutBtn.disabled = true;
-      checkoutBtn.textContent = "Registrando pedido...";
+      checkoutBtn.textContent = "Generando pedido...";
 
       try {
         if (sb && state.schemaReady) {
-          const { data: createdOrder, error: orderErr } = await sb
+          const fullOrderRow = {
+            order_number: orderNumber,
+            user_id: state.user.id,
+            subtotal,
+            discount,
+            shipping: shippingFee,
+            total,
+            coupon_code: state.activeCoupon,
+            status: "Pendiente",
+            shipping_address: shippingCity,
+            customer_name: customerName,
+            customer_email: customerEmail,
+            customer_phone: customerPhone,
+            customer_notes: customerNotes,
+            currency_paid: state.currency,
+            exchange_rate_used: state.exchangeRate,
+            points_earned: pendingPts,
+            points_awarded: false
+          };
+
+          let { data: createdOrder, error: orderErr } = await sb
             .from("orders")
-            .insert({
-              order_number: orderNumber,
-              user_id: state.user.id,
-              subtotal,
-              discount,
-              shipping: shippingFee,
-              total,
-              coupon_code: state.activeCoupon,
-              status: "Confirmado",
-              shipping_address: shippingCity
-            })
+            .insert(fullOrderRow)
             .select()
             .single();
+
+          // Fallback si el esquema SQL aún no tiene las columnas extendidas
+          if (orderErr && (orderErr.code === "42703" || orderErr.code === "PGRST204" || (orderErr.message || "").includes("column"))) {
+            const fallbackRes = await sb
+              .from("orders")
+              .insert({
+                order_number: orderNumber,
+                user_id: state.user.id,
+                subtotal,
+                discount,
+                shipping: shippingFee,
+                total,
+                coupon_code: state.activeCoupon,
+                status: "Pendiente",
+                shipping_address: shippingCity
+              })
+              .select()
+              .single();
+            createdOrder = fallbackRes.data;
+            orderErr = fallbackRes.error;
+          }
 
           if (orderErr) {
             handleSupabaseTableError(orderErr);
             throw orderErr;
           }
 
-          const orderItemsPayload = state.cart.map(item => ({
-            order_id: createdOrder.id,
-            user_id: state.user.id,
-            product_id: item.id,
-            product_name: item.name,
-            brand: item.brand || "",
-            size: item.size,
-            color: item.color || "",
-            unit_price: item.price,
-            quantity: item.quantity,
-            image: item.image || ""
-          }));
+          const fullItemsPayload = state.cart.map(item => {
+            const prod = PRODUCTS.find(p => p.id === item.id);
+            return {
+              order_id: createdOrder.id,
+              user_id: state.user.id,
+              product_id: item.id,
+              sku: item.sku || prod?.sku || "",
+              product_name: item.name,
+              brand: item.brand || "",
+              size: item.size,
+              color: item.color || "",
+              unit_price: item.price,
+              quantity: item.quantity,
+              image: item.image || ""
+            };
+          });
 
-          const { error: itemsErr } = await sb.from("order_items").insert(orderItemsPayload);
+          let { error: itemsErr } = await sb.from("order_items").insert(fullItemsPayload);
+          if (itemsErr && (itemsErr.code === "42703" || itemsErr.code === "PGRST204" || (itemsErr.message || "").includes("sku"))) {
+            const strippedItems = fullItemsPayload.map(({ sku: _s, ...rest }) => rest);
+            const retryItems = await sb.from("order_items").insert(strippedItems);
+            itemsErr = retryItems.error;
+          }
           if (itemsErr) {
             handleSupabaseTableError(itemsErr);
             throw itemsErr;
@@ -2209,21 +4759,57 @@ document.addEventListener("DOMContentLoaded", () => {
           await loadUserOrders();
         }
 
+        // Construir mensaje completo de WhatsApp con SKU, precios, cantidades, indicaciones y datos del cliente
+        const itemLines = state.cart.map((item, idx) => {
+          const prod = PRODUCTS.find(p => p.id === item.id);
+          const sku = item.sku || prod?.sku || item.id.toUpperCase();
+          return `${idx + 1}. *${item.name}*\n   • SKU: ${sku}\n   • Talla/Pres.: ${item.size} | Color: ${item.color || "Estándar"}\n   • Cantidad: ${item.quantity} x ${formatPrice(item.price)} = ${formatPrice(item.price * item.quantity)}`;
+        }).join("\n");
+
+        const waMessage = [
+          `🛍️ *NUEVO PEDIDO JEYDIXON PERÚ — ${orderNumber}*`,
+          `Estado: *PENDIENTE DE APROBACIÓN*`,
+          ``,
+          `👤 *DATOS DEL CLIENTE:*`,
+          `• Nombre: ${customerName}`,
+          `• Correo: ${customerEmail}`,
+          `• Teléfono: ${customerPhone}`,
+          `• Ciudad: ${shippingCity}`,
+          ``,
+          `📦 *DETALLE DE PRODUCTOS:*`,
+          itemLines,
+          ``,
+          `💳 *RESUMEN DE PAGO (${state.currency === "USD" ? "DÓLARES $ USD" : "SOLES S/ PEN"}):*`,
+          `• Subtotal: ${formatPrice(subtotal)}`,
+          discount > 0 ? `• Cupón/Tarjeta (${state.activeCoupon}): -${formatPrice(discount)}` : null,
+          `• Envío: ${shippingFee === 0 ? "GRATIS" : formatPrice(shippingFee)}`,
+          `• *Total a pagar: ${formatPrice(total)}* (${formatSecondaryPrice(total)} · TC ${state.exchangeRate.toFixed(2)})`,
+          `• Puntos JeyClub al aprobar pedido: *+${pendingPts} pts*`,
+          ``,
+          `📝 *INDICACIONES DEL CLIENTE:*`,
+          customerNotes || "Sin indicaciones adicionales."
+        ].filter(line => line !== null).join("\n");
+
+        const waUrl = `https://wa.me/${ADMIN_WHATSAPP_NUMBER}?text=${encodeURIComponent(waMessage)}`;
+        sessionStorage.setItem("jeydixon_last_wa_url", waUrl);
+
         state.cart = [];
         state.activeCoupon = null;
         state.discountAmount = 0;
+        const notesInput = document.getElementById("cart-order-notes");
+        if (notesInput) notesInput.value = "";
         saveCart();
         updateCartUI();
         closeCart();
-        showToast(`¡Pedido ${orderNumber} registrado en tu historial!`);
-        openAccountModal("orders");
+        showToast(`¡Pedido ${orderNumber} registrado como Pendiente! Abriendo WhatsApp...`);
+        window.open(waUrl, "_blank", "noopener,noreferrer");
+        goToAccount("orders");
       } catch (err) {
         console.error("Error registrando pedido:", err);
-        showToast("Falta ejecutar supabase-schema.sql en Supabase para guardar pedidos.");
-        openAccountModal("orders");
+        showToast("No se pudo registrar el pedido en Supabase.");
       } finally {
         checkoutBtn.disabled = false;
-        checkoutBtn.innerHTML = `<span>Tramitar Pedido Seguro</span><i data-lucide="lock" class="w-3.5 h-3.5"></i>`;
+        checkoutBtn.innerHTML = `<span>Generar Pedido por WhatsApp</span><i data-lucide="message-circle" class="w-3.5 h-3.5"></i>`;
         initIcons();
       }
     });

@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JeyClub Perú | Programa Oficial de Puntos y Recompensas Jeydixon</title>
+  <meta name="description" content="Únete gratis a JeyClub en Perú, acumula puntos con tu registro, perfil, compras y reseñas, y sube del Nivel 1 al Nivel 4 para desbloquear beneficios exclusivos." />
+
+  <!-- Tailwind CSS CDN (v3.4) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Outfit & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Estilos Personalizados Jeydixon Oficial -->
+  <link rel="stylesheet" href="styles.css?v=20261209m" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            heading: ['Outfit', 'sans-serif'],
+            body: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            jeydixonBlack: '#111111',
+            jeydixonGrayLight: '#f5f5f5',
+            jeydixonGrayText: '#707072',
+            jeydixonAmber: '#c5a059',
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="bg-white text-[#111111] antialiased selection:bg-black selection:text-white min-h-screen flex flex-col">
+
+  <!-- ======================================================== -->
+  <!-- 1. HEADER OFICIAL JEYDIXON PERÚ -->
+  <!-- ======================================================== -->
+  <header class="sticky top-0 z-40 bg-white border-b border-neutral-100 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+    
+    <!-- Barra superior de utilidades -->
+    <div class="bg-[#f5f5f5] text-[11px] font-medium text-neutral-600 px-6 py-1.5 hidden md:flex items-center justify-between border-b border-neutral-200">
+      <div class="flex items-center gap-4">
+        <span class="font-extrabold text-neutral-900 tracking-wider uppercase text-[10px] flex items-center gap-1.5">
+          <span class="inline-block w-2 h-2 rounded-full bg-green-600 animate-pulse"></span>
+          TIENDA ONLINE OFICIAL JEYDIXON PERÚ · EQUINOX INTERNATIONAL SAC
+        </span>
+      </div>
+      <div class="flex items-center gap-4">
+        <div class="flex items-center gap-2">
+          <div class="inline-flex items-center bg-white border border-neutral-300 rounded-full p-0.5 text-[10px] font-black shadow-2xs" role="group" aria-label="Selector de moneda">
+            <button type="button" data-currency-btn="PEN" onclick="setCurrency('PEN')" class="currency-toggle-btn px-2 py-0.5 rounded-full transition bg-black text-white whitespace-nowrap">S/ PEN</button>
+            <button type="button" data-currency-btn="USD" onclick="setCurrency('USD')" class="currency-toggle-btn px-2 py-0.5 rounded-full transition text-neutral-600 hover:text-black whitespace-nowrap">$ USD</button>
+          </div>
+          <span class="hidden xl:inline-block text-[10px] text-neutral-500 font-semibold whitespace-nowrap" data-exchange-rate-label>TC: 1 USD = S/ 3.49</span>
+        </div>
+        <span class="text-neutral-300">|</span>
+        <div id="header-guest-links" class="flex items-center gap-5 font-semibold">
+          <a href="index.html#tiendas" class="hover:text-black transition whitespace-nowrap">Buscar tiendas en Lima</a>
+          <span class="text-neutral-300">|</span>
+          <a href="#ayuda" class="hover:text-black transition">Ayuda</a>
+          <span class="text-neutral-300">|</span>
+          <a href="jeyclub.html" class="hover:text-black transition font-bold text-black whitespace-nowrap">Únete a JeyClub</a>
+          <span class="text-neutral-300">|</span>
+          <a href="account.html?tab=login" class="hover:text-black transition font-bold text-black whitespace-nowrap">Iniciar sesión</a>
+        </div>
+        <div id="header-user-links" class="hidden items-center gap-4 font-semibold">
+          <a href="index.html#tiendas" class="hover:text-black transition whitespace-nowrap">Buscar tiendas en Lima</a>
+          <span class="text-neutral-300">|</span>
+          <a href="jeyclub.html" class="hover:text-black transition text-amber-700 font-extrabold whitespace-nowrap">JeyClub</a>
+          <span class="text-neutral-300">|</span>
+          <a href="account.html?tab=profile" class="hover:text-black transition flex items-center gap-1.5 text-black font-bold whitespace-nowrap">
+            <span class="w-2 h-2 rounded-full bg-green-600"></span>
+            <span id="header-user-greeting">Mi Cuenta</span>
+          </a>
+          <span class="text-neutral-300">|</span>
+          <button type="button" onclick="logoutUser()" class="hover:text-red-600 transition whitespace-nowrap">Cerrar sesión</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Barra de anuncios deslizante -->
+    <div class="bg-[#111111] text-white text-xs py-2.5 px-4 flex items-center justify-between relative overflow-hidden">
+      <button id="announcement-prev" class="p-1 hover:text-neutral-300 transition text-neutral-400 z-10" aria-label="Anuncio anterior">
+        <i data-lucide="chevron-left" class="w-4 h-4"></i>
+      </button>
+
+      <div class="flex-1 text-center font-bold px-4 overflow-hidden">
+        <span id="announcement-text" class="inline-block tracking-tight text-[11px] sm:text-xs">
+          ¡Únete gratis a JeyClub y recibe 300 puntos al instante + 100 pts al completar tu perfil!
+        </span>
+      </div>
+
+      <button id="announcement-next" class="p-1 hover:text-neutral-300 transition text-neutral-400 z-10" aria-label="Siguiente anuncio">
+        <i data-lucide="chevron-right" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <!-- Menú de Navegación Principal -->
+    <div class="max-w-[1440px] mx-auto px-4 xl:px-6 2xl:px-8 py-3 flex items-center justify-between gap-2 xl:gap-4">
+      
+      <a href="index.html" class="flex items-center gap-2 group flex-shrink-0" aria-label="Jeydixon Perú">
+        <div class="w-8 h-8 xl:w-9 xl:h-9 bg-black rounded-lg flex items-center justify-center text-white font-black text-sm xl:text-base shadow-sm group-hover:bg-neutral-800 transition-colors">
+          <span class="font-heading tracking-tighter">JX</span>
+        </div>
+        <div class="flex flex-col">
+          <span class="font-heading font-black text-lg xl:text-xl tracking-tighter leading-none text-black uppercase whitespace-nowrap">
+            JEYDIXON
+          </span>
+          <span class="text-[8px] xl:text-[9px] font-extrabold tracking-[0.2em] text-neutral-500 uppercase -mt-0.5 whitespace-nowrap">PERÚ · OFFICIAL</span>
+        </div>
+      </a>
+
+      <nav class="hidden lg:flex items-center gap-2.5 xl:gap-4 2xl:gap-6 font-heading font-extrabold text-xs xl:text-[13px] 2xl:text-sm text-neutral-900 tracking-tight whitespace-nowrap">
+        <a href="index.html?cat=all#seccion-catalogo" class="hover:text-neutral-500 py-1 border-b-2 border-transparent hover:border-black transition whitespace-nowrap flex-shrink-0">Lo nuevo</a>
+        <a href="index.html?cat=zapatos#seccion-catalogo" class="hover:text-neutral-500 py-1 border-b-2 border-transparent hover:border-black transition flex items-center gap-1 whitespace-nowrap flex-shrink-0">
+          <span>Zapatos</span>
+          <span class="hidden 2xl:inline-block text-[9px] bg-neutral-100 text-neutral-700 px-1.5 py-0.5 rounded-full uppercase whitespace-nowrap">Sneakers</span>
+        </a>
+        <a href="index.html?cat=ropa#seccion-catalogo" class="hover:text-neutral-500 py-1 border-b-2 border-transparent hover:border-black transition flex items-center gap-1 whitespace-nowrap flex-shrink-0">
+          <span>Ropa</span>
+          <span class="hidden 2xl:inline-block text-[9px] bg-neutral-100 text-neutral-700 px-1.5 py-0.5 rounded-full uppercase whitespace-nowrap">Tech</span>
+        </a>
+        <a href="index.html?cat=perfumes#seccion-catalogo" class="hover:text-neutral-500 py-1 border-b-2 border-transparent hover:border-black transition flex items-center gap-1 whitespace-nowrap flex-shrink-0">
+          <span>Perfumes</span>
+          <span class="hidden 2xl:inline-block text-[9px] bg-amber-100 text-amber-900 font-black px-1.5 py-0.5 rounded-full uppercase whitespace-nowrap">Lab</span>
+        </a>
+        <a href="index.html#campanas" class="hover:text-neutral-500 py-1 border-b-2 border-transparent hover:border-black transition whitespace-nowrap flex-shrink-0">Colecciones</a>
+        <a href="jeyclub.html" class="text-black py-1 border-b-2 border-black transition flex items-center gap-1 whitespace-nowrap flex-shrink-0">
+          <span>JeyClub</span>
+          <span class="text-[9px] bg-[#c5a059] text-black font-black px-1.5 py-0.5 rounded-full uppercase whitespace-nowrap">Gratis</span>
+        </a>
+        <a href="index.html#descuentos" class="text-red-600 hover:text-red-700 py-1 border-b-2 border-transparent hover:border-red-600 transition flex items-center gap-1 whitespace-nowrap flex-shrink-0">
+          <span>Descuentos</span>
+          <span class="text-[9px] xl:text-[10px] bg-red-100 text-red-700 font-black px-1.5 xl:px-2 py-0.5 rounded-full uppercase whitespace-nowrap">15% OFF</span>
+        </a>
+      </nav>
+
+      <div class="flex items-center gap-1 sm:gap-1.5 xl:gap-2 flex-shrink-0">
+        
+        <div class="relative hidden sm:block">
+          <div id="search-input-header" class="flex items-center bg-[#f5f5f5] hover:bg-[#eaeaea] rounded-full px-3 py-1.5 xl:py-2 w-40 lg:w-32 xl:w-44 2xl:w-56 transition-all cursor-pointer border border-transparent hover:border-neutral-300">
+            <i data-lucide="search" class="w-3.5 h-3.5 xl:w-4 xl:h-4 text-neutral-500 mr-1.5 xl:mr-2 flex-shrink-0"></i>
+            <span class="text-[11px] xl:text-xs text-neutral-500 font-medium select-none truncate">Buscar...</span>
+          </div>
+        </div>
+
+        <button id="open-search-mobile-btn" class="sm:hidden p-2 text-neutral-800 hover:text-black" aria-label="Buscar">
+          <i data-lucide="search" class="w-5 h-5"></i>
+        </button>
+
+        <button id="open-account-btn" onclick="goToAccount()" class="relative p-1.5 text-neutral-800 hover:text-black transition flex items-center justify-center rounded-full" aria-label="Mi Cuenta">
+          <span id="header-avatar-slot" class="w-7 h-7 rounded-full flex items-center justify-center overflow-hidden">
+            <i data-lucide="user" class="w-5 h-5"></i>
+          </span>
+          <span id="account-status-dot" class="hidden absolute top-0.5 right-0.5 w-2.5 h-2.5 bg-green-600 border-2 border-white rounded-full"></span>
+        </button>
+
+        <button id="open-wishlist-btn" class="relative p-2 text-neutral-800 hover:text-black transition" aria-label="Favoritos">
+          <i data-lucide="heart" class="w-5 h-5"></i>
+          <span class="wishlist-count-badge hidden absolute top-0.5 right-0.5 w-4 h-4 bg-red-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center">0</span>
+        </button>
+
+        <button id="open-cart-btn" class="relative p-2 text-neutral-800 hover:text-black transition" aria-label="Bolsa de compras">
+          <i data-lucide="shopping-bag" class="w-5 h-5"></i>
+          <span class="cart-count-badge hidden absolute top-0.5 right-0.5 w-4 h-4 bg-black text-white text-[10px] font-bold rounded-full flex items-center justify-center">0</span>
+        </button>
+
+        <button id="open-mobile-menu-btn" class="lg:hidden p-2 text-neutral-900 hover:text-black" aria-label="Abrir menú">
+          <i data-lucide="menu" class="w-6 h-6"></i>
+        </button>
+
+      </div>
+    </div>
+  </header>
+
+  <!-- ======================================================== -->
+  <!-- 2. BARRA DE RETORNO -->
+  <!-- ======================================================== -->
+  <div class="bg-neutral-50 border-b border-neutral-200">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <button 
+          type="button" 
+          onclick="goBackToStore()" 
+          class="inline-flex items-center gap-2 bg-white hover:bg-black hover:text-white text-neutral-900 border border-neutral-300 hover:border-black font-heading font-bold text-xs px-4 py-2 rounded-full transition-all shadow-xs"
+        >
+          <i data-lucide="arrow-left" class="w-4 h-4"></i>
+          <span>Volver a la tienda</span>
+        </button>
+        <a href="index.html#seccion-catalogo" class="text-xs font-bold text-neutral-600 hover:text-black underline underline-offset-2 hidden sm:inline">
+          Explorar catálogo
+        </a>
+      </div>
+      <nav class="flex items-center gap-1.5 text-xs text-neutral-500 font-medium">
+        <a href="index.html" class="hover:text-black transition">Inicio</a>
+        <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-neutral-400"></i>
+        <span class="text-black font-bold">JeyClub Perú</span>
+      </nav>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- 3. CONTENIDO PRINCIPAL DE JEYCLUB (PÁGINA DEDICADA) -->
+  <!-- ======================================================== -->
+  <main id="jeyclub-page-root" class="flex-1">
+    
+    <!-- HERO JEYCLUB -->
+    <section class="bg-[#111111] text-white py-16 sm:py-24 relative overflow-hidden">
+      <div class="absolute inset-0 bg-radial from-amber-500/15 via-transparent to-black pointer-events-none"></div>
+      <div class="max-w-[1440px] mx-auto px-4 sm:px-8 relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        
+        <div class="lg:col-span-7">
+          <div class="inline-flex items-center gap-2 bg-[#c5a059] text-black font-black text-xs tracking-[0.2em] px-4 py-1.5 rounded-full uppercase mb-5 shadow-lg">
+            <i data-lucide="crown" class="w-4 h-4"></i>
+            PROGRAMA OFICIAL DE FIDELIZACIÓN PERÚ
+          </div>
+
+          <h1 class="jeydixon-heavy text-4xl sm:text-6xl lg:text-7xl text-white mb-5">
+            BIENVENIDO A <span class="text-[#c5a059]">JEYCLUB</span>. GANA PUNTOS GRATIS.
+          </h1>
+
+          <p class="text-sm sm:text-base text-neutral-300 leading-relaxed max-w-2xl mb-8">
+            Unirse a <strong class="text-white">JeyClub</strong> es <strong class="text-white">100% gratuito</strong> y en Perú funciona como nuestro programa oficial para acumular puntos y desbloquear recompensas exclusivas. Solo por registrarte recibes <strong class="text-[#c5a059]">300 puntos al instante</strong> y <strong class="text-[#c5a059]">+100 puntos adicionales</strong> al completar tu perfil.
+          </p>
+
+          <div class="flex flex-wrap items-center gap-4">
+            <a href="#registro-jeyclub" class="btn-jeydixon-white font-black text-xs sm:text-sm uppercase tracking-wider shadow-xl">
+              Unirme Gratis Ahora (+300 pts)
+            </a>
+            <a href="#niveles-jeyclub" class="btn-jeydixon-outline text-white border-white hover:bg-white hover:text-black font-bold text-xs sm:text-sm">
+              Ver Niveles y Beneficios
+            </a>
+          </div>
+        </div>
+
+        <!-- Panel Dinámico de Estado del Miembro o Registro Rápido -->
+        <div id="registro-jeyclub" class="lg:col-span-5">
+          <div id="jeyclub-member-box" class="bg-white text-[#111111] rounded-3xl p-6 sm:p-8 shadow-2xl border border-neutral-200">
+            <!-- Renderizado dinámicamente desde app.js -->
+            <div class="py-10 text-center text-neutral-500 text-xs">Cargando tu estado de JeyClub...</div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- 1. REQUISITOS Y CÓMO REGISTRARSE -->
+    <section class="max-w-[1440px] mx-auto px-4 sm:px-8 py-14 border-b border-neutral-100">
+      <div class="max-w-3xl mb-8">
+        <span class="text-xs font-bold text-neutral-400 uppercase tracking-widest block">Paso 1 · Afiliación Gratuita</span>
+        <h2 class="jeydixon-heavy text-3xl sm:text-4xl text-neutral-900 mt-1">1. REQUISITOS Y CÓMO REGISTRARSE</h2>
+        <p class="text-sm text-neutral-600 mt-2">
+          Para unirte en Perú debes tener al menos <strong>18 años</strong> y ser <strong>residente legal en el país</strong>. Puedes crear tu cuenta gratis por cualquiera de estas vías:
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="p-6 rounded-2xl bg-neutral-50 border border-neutral-200">
+          <div class="w-11 h-11 rounded-xl bg-black text-white flex items-center justify-center mb-4">
+            <i data-lucide="globe" class="w-5 h-5"></i>
+          </div>
+          <h3 class="font-heading font-black text-lg text-neutral-900 mb-2">Web oficial</h3>
+          <p class="text-xs sm:text-sm text-neutral-600 leading-relaxed">
+            Ingresa a nuestra web oficial de <strong>Jeydixon Perú</strong> y regístrate gratis en segundos usando tu correo electrónico en el formulario de arriba.
+          </p>
+        </div>
+
+        <div class="p-6 rounded-2xl bg-neutral-50 border border-neutral-200">
+          <div class="w-11 h-11 rounded-xl bg-black text-white flex items-center justify-center mb-4">
+            <i data-lucide="smartphone" class="w-5 h-5"></i>
+          </div>
+          <h3 class="font-heading font-black text-lg text-neutral-900 mb-2">Desde tu celular</h3>
+          <p class="text-xs sm:text-sm text-neutral-600 leading-relaxed">
+            Accede desde el navegador de tu teléfono a tu cuenta de <strong>JeyClub</strong> con el mismo correo y contraseña para consultar tus puntos y compras al instante.
+          </p>
+        </div>
+
+        <div class="p-6 rounded-2xl bg-neutral-50 border border-neutral-200">
+          <div class="w-11 h-11 rounded-xl bg-black text-white flex items-center justify-center mb-4">
+            <i data-lucide="store" class="w-5 h-5"></i>
+          </div>
+          <h3 class="font-heading font-black text-lg text-neutral-900 mb-2">Tiendas físicas</h3>
+          <p class="text-xs sm:text-sm text-neutral-600 leading-relaxed">
+            Solicita tu inscripción directamente en caja al realizar una compra en nuestras tiendas participantes (Jockey Plaza, Larcomar, Salaverry y San Isidro).
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. CÓMO GANAR PUNTOS -->
+    <section class="bg-neutral-50 py-14 border-b border-neutral-200">
+      <div class="max-w-[1440px] mx-auto px-4 sm:px-8">
+        <div class="max-w-3xl mb-8">
+          <span class="text-xs font-bold text-neutral-400 uppercase tracking-widest block">Paso 2 · Acumulación</span>
+          <h2 class="jeydixon-heavy text-3xl sm:text-4xl text-neutral-900 mt-1">2. CÓMO GANAR PUNTOS EN JEYCLUB</h2>
+          <p class="text-sm text-neutral-600 mt-2">
+            Solo por registrarte recibes <strong>300 puntos al instante</strong> y otros <strong>100 puntos adicionales</strong> al completar los datos de tu perfil. Después, sigues sumando puntos mediante:
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div class="p-6 rounded-2xl bg-white border border-neutral-200 shadow-xs">
+            <span class="inline-block text-xs font-black bg-[#c5a059] text-black px-3 py-1 rounded-full mb-4">+300 PUNTOS</span>
+            <h3 class="font-heading font-black text-base text-neutral-900 mb-1.5">Por Registrarte</h3>
+            <p class="text-xs text-neutral-600 leading-relaxed">
+              Apenas creas tu cuenta gratuita en JeyClub, sumas 300 puntos de bienvenida al instante.
+            </p>
+          </div>
+
+          <div class="p-6 rounded-2xl bg-white border border-neutral-200 shadow-xs">
+            <span class="inline-block text-xs font-black bg-black text-white px-3 py-1 rounded-full mb-4">+100 PUNTOS</span>
+            <h3 class="font-heading font-black text-base text-neutral-900 mb-1.5">Completar tu Perfil</h3>
+            <p class="text-xs text-neutral-600 leading-relaxed">
+              Guarda tu nombre completo, teléfono y ciudad en <a href="account.html?tab=profile" class="underline font-bold text-black">Mi Perfil</a> y desbloquea 100 pts extra.
+            </p>
+          </div>
+
+          <div class="p-6 rounded-2xl bg-white border border-neutral-200 shadow-xs">
+            <span class="inline-block text-xs font-black bg-green-700 text-white px-3 py-1 rounded-full mb-4" data-jeyclub-rate-badge>5 PTS / $1 USD (S/ 3.49)</span>
+            <h3 class="font-heading font-black text-base text-neutral-900 mb-1.5">Compras Web y Tiendas</h3>
+            <p class="text-xs text-neutral-600 leading-relaxed" data-jeyclub-rate-desc>
+              Por cada $1.00 USD (o su equivalente de S/ 3.49 al tipo de cambio oficial del día) acumulas 5 puntos tanto en la web como en tiendas físicas.
+            </p>
+          </div>
+
+          <div class="p-6 rounded-2xl bg-white border border-neutral-200 shadow-xs">
+            <span class="inline-block text-xs font-black bg-neutral-900 text-amber-300 px-3 py-1 rounded-full mb-4">+50 PUNTOS</span>
+            <h3 class="font-heading font-black text-base text-neutral-900 mb-1.5">Reseñas de Productos</h3>
+            <p class="text-xs text-neutral-600 leading-relaxed">
+              Dejando opiniones reales sobre los zapatos, prendas o perfumes que compraste con tu cuenta.
+            </p>
+          </div>
+        </div>
+
+        <div class="mt-6 p-4 rounded-2xl bg-white border border-neutral-200 flex items-start gap-3 text-xs text-neutral-600">
+          <i data-lucide="info" class="w-4 h-4 text-black flex-shrink-0 mt-0.5"></i>
+          <p>
+            <strong>Nota importante:</strong> Los puntos tardan hasta <strong>72 horas hábiles</strong> en abonarse en compras presenciales y tienen una <strong>vigencia de 12 meses</strong>.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. TABLA FÍSICA DE NIVELES Y BENEFICIOS -->
+    <section id="niveles-jeyclub" class="max-w-[1440px] mx-auto px-4 sm:px-8 py-16">
+      <div class="max-w-3xl mb-8">
+        <span class="text-xs font-bold text-neutral-400 uppercase tracking-widest block">Paso 3 · Niveles y Recompensas</span>
+        <h2 class="jeydixon-heavy text-3xl sm:text-4xl text-neutral-900 mt-1">3. NIVELES Y BENEFICIOS JEYCLUB</h2>
+        <p class="text-sm text-neutral-600 mt-2">
+          A medida que acumulas puntos, subes automáticamente de nivel y desbloqueas mejores recompensas en todo el Perú:
+        </p>
+      </div>
+
+      <!-- Tabla Física Clara e Intuitiva -->
+      <div class="overflow-x-auto rounded-3xl border border-neutral-200 shadow-sm bg-white">
+        <table class="w-full text-left border-collapse min-w-[640px]">
+          <thead>
+            <tr class="bg-[#111111] text-white font-heading uppercase text-xs tracking-wider">
+              <th class="py-4 px-6">Nivel</th>
+              <th class="py-4 px-6">Puntos Necesarios</th>
+              <th class="py-4 px-6">Beneficios Principales</th>
+              <th class="py-4 px-6 text-right">Estado</th>
+            </tr>
+          </thead>
+          <tbody id="jeyclub-levels-table-body" class="divide-y divide-neutral-200 text-sm">
+            <tr class="hover:bg-neutral-50 transition" data-level="1">
+              <td class="py-5 px-6 font-heading font-black text-base text-neutral-900">
+                <span class="inline-flex items-center gap-2">
+                  <span class="w-3 h-3 rounded-full bg-neutral-400"></span>
+                  Nivel 1
+                </span>
+              </td>
+              <td class="py-5 px-6 font-bold text-neutral-800 whitespace-nowrap">1 – 999 pts</td>
+              <td class="py-5 px-6 text-neutral-600">Acceso a ofertas para miembros y lanzamientos seleccionados.</td>
+              <td class="py-5 px-6 text-right level-status-cell">
+                <span class="text-xs font-bold bg-neutral-100 text-neutral-700 px-3 py-1 rounded-full">Inicial</span>
+              </td>
+            </tr>
+            <tr class="hover:bg-neutral-50 transition" data-level="2">
+              <td class="py-5 px-6 font-heading font-black text-base text-neutral-900">
+                <span class="inline-flex items-center gap-2">
+                  <span class="w-3 h-3 rounded-full bg-sky-600"></span>
+                  Nivel 2
+                </span>
+              </td>
+              <td class="py-5 px-6 font-bold text-neutral-800 whitespace-nowrap">1,000 – 2,999 pts</td>
+              <td class="py-5 px-6 text-neutral-600">Acceso anticipado a productos y promociones especiales.</td>
+              <td class="py-5 px-6 text-right level-status-cell">
+                <span class="text-xs font-bold bg-neutral-100 text-neutral-700 px-3 py-1 rounded-full">1,000 pts</span>
+              </td>
+            </tr>
+            <tr class="hover:bg-neutral-50 transition" data-level="3">
+              <td class="py-5 px-6 font-heading font-black text-base text-neutral-900">
+                <span class="inline-flex items-center gap-2">
+                  <span class="w-3 h-3 rounded-full bg-emerald-600"></span>
+                  Nivel 3
+                </span>
+              </td>
+              <td class="py-5 px-6 font-bold text-neutral-800 whitespace-nowrap">3,000 – 8,999 pts</td>
+              <td class="py-5 px-6 text-neutral-600">Envío estándar gratuito en todos tus pedidos sin monto mínimo.</td>
+              <td class="py-5 px-6 text-right level-status-cell">
+                <span class="text-xs font-bold bg-neutral-100 text-neutral-700 px-3 py-1 rounded-full">3,000 pts</span>
+              </td>
+            </tr>
+            <tr class="hover:bg-neutral-50 transition" data-level="4">
+              <td class="py-5 px-6 font-heading font-black text-base text-neutral-900">
+                <span class="inline-flex items-center gap-2">
+                  <span class="w-3 h-3 rounded-full bg-[#c5a059]"></span>
+                  Nivel 4
+                </span>
+              </td>
+              <td class="py-5 px-6 font-bold text-neutral-800 whitespace-nowrap">9,000+ pts</td>
+              <td class="py-5 px-6 text-neutral-600">Cupón de descuento exclusivo o regalo sorpresa en el mes de tu cumpleaños.</td>
+              <td class="py-5 px-6 text-right level-status-cell">
+                <span class="text-xs font-bold bg-amber-100 text-amber-900 px-3 py-1 rounded-full">Élite</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="mt-6 p-5 rounded-2xl bg-neutral-100 border border-neutral-200 text-xs text-neutral-700 leading-relaxed">
+        <strong>Términos en Perú:</strong> En Perú, los puntos te permiten subir de nivel y canjear recompensas o experiencias dentro del catálogo, pero <strong>no son canjeables directamente por descuentos en dinero ni transferibles a otras cuentas</strong>.
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ======================================================== -->
+  <!-- 4. PIE DE PÁGINA OFICIAL -->
+  <!-- ======================================================== -->
+  <footer id="ayuda" class="bg-[#111111] text-white pt-16 pb-12 mt-auto">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-8">
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 pb-12 border-b border-neutral-800">
+        <div class="flex flex-col gap-3 font-heading font-black text-xs tracking-wider uppercase">
+          <a href="index.html#tiendas" class="hover:text-neutral-400 transition">TIENDAS OFICIALES EN LIMA</a>
+          <a href="index.html#jockey" class="text-neutral-400 font-normal normal-case hover:text-white transition">· Jockey Plaza (Surco)</a>
+          <a href="index.html#larcomar" class="text-neutral-400 font-normal normal-case hover:text-white transition">· Larcomar (Miraflores)</a>
+          <a href="index.html#salaverry" class="text-neutral-400 font-normal normal-case hover:text-white transition">· Real Plaza Salaverry (Jesús María)</a>
+          <a href="index.html#sanisidro" class="text-neutral-400 font-normal normal-case hover:text-white transition">· Tienda Concepto San Isidro</a>
+          <a href="jeyclub.html" class="hover:text-neutral-400 transition mt-2 text-[#c5a059]">HAZTE MIEMBRO JEYCLUB GRATIS</a>
+        </div>
+
+        <div>
+          <h4 class="font-heading font-black text-xs tracking-wider uppercase text-white mb-4">AYUDA</h4>
+          <ul class="flex flex-col gap-2.5 text-xs text-neutral-400">
+            <li><a href="account.html?tab=orders" class="hover:text-white transition">Estado del Pedido</a></li>
+            <li><a href="#envios" class="hover:text-white transition">Envíos a todo el Perú (Olva / Shalom)</a></li>
+            <li><a href="#devoluciones" class="hover:text-white transition">Cambios y Devoluciones (30 Días)</a></li>
+            <li><a href="#pagos" class="hover:text-white transition">Métodos de Pago: Yape, Plin, BCP, Tarjetas</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h4 class="font-heading font-black text-xs tracking-wider uppercase text-white mb-4">ACERCA DE JEYDIXON</h4>
+          <ul class="flex flex-col gap-2.5 text-xs text-neutral-400">
+            <li><a href="jeyclub.html" class="hover:text-white transition">Programa de Puntos JeyClub</a></li>
+            <li><a href="#sostenibilidad" class="hover:text-white transition">Sostenibilidad Move to Zero</a></li>
+            <li><a href="#fragrances" class="hover:text-white transition">Laboratorio de Fragancias Jeydixon</a></li>
+          </ul>
+        </div>
+
+        <div class="flex flex-col justify-between">
+          <div>
+            <h4 class="font-heading font-black text-xs tracking-wider uppercase text-white mb-4">SÍGUENOS</h4>
+            <div class="flex items-center gap-3 mb-6">
+              <a href="#" class="w-8 h-8 rounded-full bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center text-white transition" aria-label="Instagram">
+                <i data-lucide="instagram" class="w-4 h-4"></i>
+              </a>
+              <a href="#" class="w-8 h-8 rounded-full bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center text-white transition" aria-label="YouTube">
+                <i data-lucide="youtube" class="w-4 h-4"></i>
+              </a>
+              <a href="#" class="w-8 h-8 rounded-full bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center text-white transition" aria-label="Facebook">
+                <i data-lucide="facebook" class="w-4 h-4"></i>
+              </a>
+            </div>
+          </div>
+
+          <div class="bg-neutral-800/80 p-4 rounded-xl border border-neutral-700">
+            <a href="#libro-reclamaciones" class="flex items-center gap-3 group">
+              <div class="w-10 h-10 rounded-lg bg-white p-1 flex-shrink-0 flex items-center justify-center">
+                <i data-lucide="book-open" class="w-6 h-6 text-black"></i>
+              </div>
+              <div>
+                <span class="font-heading font-black text-xs text-white group-hover:underline block">LIBRO DE RECLAMACIONES</span>
+                <span class="text-[10px] text-neutral-400 block leading-tight">Conforme al Código de Protección y Defensa del Consumidor</span>
+              </div>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-8 flex flex-col md:flex-row items-center justify-between gap-4 text-[11px] text-neutral-400">
+        <div class="flex items-center gap-4">
+          <span class="flex items-center gap-1.5 font-bold text-white">
+            <span class="text-sm">🇵🇪</span> Perú · S/ (PEN)
+          </span>
+          <span>© 2026 Equinox International SAC. Todos los derechos reservados. RUC 20601234567.</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 sm:gap-6 text-neutral-400">
+          <a href="#terminos" class="hover:text-white transition">Términos de Uso</a>
+          <a href="#privacidad" class="hover:text-white transition">Política de Privacidad</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- DRAWER: BOLSA DE COMPRAS -->
+  <div id="cart-backdrop" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden opacity-0 transition-opacity duration-300">
+    <div id="cart-overlay" class="absolute inset-0"></div>
+    <aside id="cart-drawer" class="absolute top-0 right-0 h-full w-full max-w-md bg-white shadow-2xl flex flex-col justify-between translate-x-full transition-transform duration-300 z-10">
+      <div class="p-5 border-b border-neutral-100 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="shopping-bag" class="w-5 h-5 text-black"></i>
+          <h3 class="font-heading font-black text-lg text-black uppercase tracking-tight">Tu Bolsa de Compras</h3>
+          <span class="cart-count-badge text-xs bg-neutral-100 font-extrabold px-2 py-0.5 rounded-full text-neutral-800">0</span>
+        </div>
+        <button id="close-cart-btn" class="p-2 hover:bg-neutral-100 rounded-full transition" aria-label="Cerrar bolsa">
+          <i data-lucide="x" class="w-5 h-5 text-neutral-600"></i>
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto px-5 py-2">
+        <div id="cart-items-container" class="divide-y divide-neutral-100"></div>
+        <div id="cart-empty-state" class="py-16 text-center">
+          <div class="w-16 h-16 rounded-full bg-neutral-100 flex items-center justify-center mx-auto mb-4 text-neutral-400">
+            <i data-lucide="shopping-bag" class="w-8 h-8"></i>
+          </div>
+          <h4 class="font-heading font-black text-base text-neutral-900">Tu bolsa está vacía</h4>
+          <p class="text-xs text-neutral-500 max-w-xs mx-auto mt-1 mb-6">
+            Explora las nuevas zapatillas Air Jordan, poleras Tech Fleece y perfumes exclusivos Jeydixon Lab.
+          </p>
+          <a href="index.html#seccion-catalogo" class="btn-jeydixon-black text-xs font-black py-2.5 px-6 uppercase tracking-wider">
+            Ver Catálogo
+          </a>
+        </div>
+      </div>
+
+      <div class="p-5 border-t border-neutral-100 bg-neutral-50">
+        <div class="mb-4">
+          <div class="flex gap-2">
+            <input 
+              id="coupon-input" 
+              type="text" 
+              placeholder="Cupón o Tarjeta de Regalo (ej. BIENVENIDO15)" 
+              class="flex-1 text-xs uppercase px-3 py-2 border border-neutral-300 rounded-lg focus:outline-none focus:border-black font-mono font-bold bg-white" 
+            />
+            <button id="apply-coupon-btn" class="bg-black text-white text-xs font-bold px-4 py-2 rounded-lg hover:bg-neutral-800 transition">
+              Aplicar
+            </button>
+          </div>
+          <p id="coupon-feedback" class="text-xs mt-1 hidden"></p>
+        </div>
+
+        <div class="mb-3">
+          <label for="cart-order-notes" class="block text-[10px] font-black uppercase tracking-wider text-neutral-600 mb-1">Indicaciones para tu pedido (opcional)</label>
+          <textarea
+            id="cart-order-notes"
+            rows="2"
+            placeholder="Dirección exacta, referencia, horario de entrega o indicaciones especiales..."
+            class="w-full px-3 py-2 text-xs border border-neutral-300 rounded-lg focus:outline-none focus:border-black bg-white"
+          ></textarea>
+        </div>
+
+        <!-- Selector Físico de Moneda de Pago -->
+        <div class="mb-4 p-3 rounded-xl bg-white border border-neutral-200">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <span class="text-[10px] font-black uppercase tracking-wider text-neutral-600">¿En qué moneda deseas pagar?</span>
+            <span class="text-[10px] font-bold text-neutral-500" data-exchange-rate-label>TC: 1 USD = S/ 3.49</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2" role="group" aria-label="Elegir moneda de pago">
+            <button type="button" data-currency-btn="PEN" onclick="setCurrency('PEN')" class="currency-toggle-btn py-2 px-2.5 rounded-lg text-xs font-black border border-neutral-200 transition bg-black text-white text-center">🇵🇪 Pagar en Soles (S/)</button>
+            <button type="button" data-currency-btn="USD" onclick="setCurrency('USD')" class="currency-toggle-btn py-2 px-2.5 rounded-lg text-xs font-black border border-neutral-200 transition text-neutral-600 hover:text-black text-center">🇺🇸 Pagar en Dólares ($)</button>
+          </div>
+        </div>
+
+        <div class="space-y-1.5 text-xs text-neutral-600 mb-4">
+          <div class="flex justify-between">
+            <span>Subtotal</span>
+            <span id="cart-subtotal" class="font-bold text-neutral-900">S/ 0.00</span>
+          </div>
+          <div id="cart-discount-row" class="flex justify-between text-green-600 font-bold hidden">
+            <span>Descuento aplicado</span>
+            <span id="cart-discount-amount">- S/ 0.00</span>
+          </div>
+          <div class="flex justify-between">
+            <span>Envío estimado (Perú)</span>
+            <span id="cart-shipping-cost" class="font-bold text-neutral-900">S/ 0.00</span>
+          </div>
+          <div class="flex justify-between text-base font-black text-neutral-900 pt-2 border-t border-neutral-200">
+            <span>Total</span>
+            <span id="cart-total">S/ 0.00</span>
+          </div>
+        </div>
+
+        <button id="checkout-btn" class="w-full btn-jeydixon-black py-3.5 text-xs font-black uppercase tracking-wider shadow-xl flex items-center justify-center gap-2">
+          <span>Generar Pedido por WhatsApp</span>
+          <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
+        </button>
+
+        <div class="mt-3 flex items-center justify-center gap-4 text-[11px] text-neutral-500 font-semibold">
+          <span class="flex items-center gap-1"><i data-lucide="shield-check" class="w-3.5 h-3.5 text-green-700"></i> Garantía Oficial Equinox SAC</span>
+          <span>·</span>
+          <span>Yape / Plin / Tarjetas</span>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- MODAL: BÚSQUEDA INSTANTÁNEA EN VIVO -->
+  <div id="search-modal" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-md hidden flex items-start justify-center pt-16 px-4">
+    <div class="bg-white rounded-3xl shadow-2xl max-w-2xl w-full p-6 overflow-hidden animate-fadeIn">
+      <div class="relative flex items-center border-b-2 border-black pb-3">
+        <i data-lucide="search" class="w-6 h-6 text-black mr-3"></i>
+        <input 
+          id="modal-search-input" 
+          type="text" 
+          placeholder="Busca por zapatilla (Jordan, AF1), prenda o perfume..." 
+          class="w-full text-base sm:text-lg font-heading font-bold placeholder:text-neutral-400 focus:outline-none"
+        />
+        <button id="close-search-btn" class="p-1 hover:bg-neutral-100 rounded-full text-neutral-500">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="mt-4 flex flex-wrap items-center gap-2">
+        <span class="text-xs font-bold text-neutral-400 uppercase tracking-wider mr-1">Tendencias:</span>
+        <button class="search-chip px-3 py-1 bg-neutral-100 hover:bg-neutral-200 text-xs font-bold rounded-full text-neutral-800 transition">Air Jordan 4</button>
+        <button class="search-chip px-3 py-1 bg-neutral-100 hover:bg-neutral-200 text-xs font-bold rounded-full text-neutral-800 transition">Tech Fleece</button>
+        <button class="search-chip px-3 py-1 bg-neutral-100 hover:bg-neutral-200 text-xs font-bold rounded-full text-neutral-800 transition">Obsidian Black</button>
+        <button class="search-chip px-3 py-1 bg-neutral-100 hover:bg-neutral-200 text-xs font-bold rounded-full text-neutral-800 transition">Air Force 1</button>
+        <button class="search-chip px-3 py-1 bg-neutral-100 hover:bg-neutral-200 text-xs font-bold rounded-full text-neutral-800 transition">Solar Pulse</button>
+      </div>
+
+      <div id="search-results-container" class="mt-6 max-h-96 overflow-y-auto divide-y divide-neutral-100">
+        <div class="py-8 text-center text-neutral-400 text-sm">
+          Escribe para ver resultados en tiempo real...
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DRAWER: MENÚ MÓVIL LATERAL -->
+  <div id="mobile-menu-overlay" class="fixed inset-0 z-50 bg-black/60 hidden"></div>
+  <aside id="mobile-menu" class="fixed top-0 left-0 h-full w-4/5 max-w-sm bg-white z-50 shadow-2xl transform -translate-x-full transition-transform duration-300 flex flex-col justify-between p-6">
+    <div>
+      <div class="flex items-center justify-between pb-6 border-b border-neutral-100">
+        <span class="font-heading font-black text-xl text-black">JEYDIXON PERÚ</span>
+        <button id="close-mobile-menu-btn" class="p-2 text-neutral-600 hover:text-black">
+          <i data-lucide="x" class="w-6 h-6"></i>
+        </button>
+      </div>
+
+      <nav class="flex flex-col gap-4 font-heading font-extrabold text-lg text-neutral-900 mt-6">
+        <a href="index.html?cat=all#seccion-catalogo" class="hover:text-neutral-500">Lo nuevo</a>
+        <a href="index.html?cat=zapatos#seccion-catalogo" class="hover:text-neutral-500">👟 Zapatos & Sneakers</a>
+        <a href="index.html?cat=ropa#seccion-catalogo" class="hover:text-neutral-500">👕 Ropa & Streetwear</a>
+        <a href="index.html?cat=perfumes#seccion-catalogo" class="hover:text-neutral-500">✨ Perfumes & Fragancias</a>
+        <a href="jeyclub.html" class="text-[#b8860b]">👑 JeyClub Puntos</a>
+        <a href="index.html#descuentos" class="text-red-600">Descuentos & Promociones</a>
+      </nav>
+    </div>
+
+    <div class="border-t border-neutral-200 pt-6">
+      <div class="flex flex-col gap-3 text-sm font-semibold text-neutral-600">
+        <a href="index.html#tiendas" class="hover:text-black">Buscar Tiendas en Lima</a>
+        <a href="#ayuda" class="hover:text-black">Ayuda & Envíos</a>
+        <a href="jeyclub.html" class="hover:text-black">Únete a JeyClub</a>
+        <a href="account.html" class="hover:text-black font-bold text-black">Mi Cuenta / Iniciar Sesión</a>
+      </div>
+      <div class="mt-6 flex items-center justify-between gap-2 text-xs text-neutral-500">
+        <div class="inline-flex items-center bg-neutral-100 border border-neutral-300 rounded-full p-0.5 text-[10px] font-black">
+          <button type="button" data-currency-btn="PEN" onclick="setCurrency('PEN')" class="currency-toggle-btn px-2.5 py-1 rounded-full transition bg-black text-white">S/ PEN</button>
+          <button type="button" data-currency-btn="USD" onclick="setCurrency('USD')" class="currency-toggle-btn px-2.5 py-1 rounded-full transition text-neutral-600">$ USD</button>
+        </div>
+        <span class="text-[10px] font-semibold" data-exchange-rate-label>TC: 1 USD = S/ 3.49</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- CONTENEDOR FLOTANTE PARA TOASTS -->
+  <div id="toast-container" class="fixed bottom-6 left-6 z-50 flex flex-col items-start pointer-events-none"></div>
+
+  <!-- Scripts -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="products.js?v=20261209m"></script>
+  <script src="app.js?v=20261209m"></script>
+</body>
+</html>

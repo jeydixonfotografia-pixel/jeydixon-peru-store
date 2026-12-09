@@ -491,8 +491,8 @@ const QUICK_CATEGORIES = [
 
 // Anuncios Oficiales Jeydixon Perú
 const ANNOUNCEMENTS = [
+  "¡Únete gratis a JeyClub! Gana +300 pts al registrarte y 5 pts por cada $1 USD (S/ 3.49) de compra.",
+  "Paga en Soles (S/ PEN) o Dólares Americanos ($ USD) · Tipo de cambio oficial: 1 USD = S/ 3.49",
   "¡Hazte miembro y obtén 15% OFF con el cupón BIENVENIDO15!",
-  "Obtén S/100 OFF en compras desde S/500 usando el código JEYDIXON100",
-  "Disfruta de envío GRATIS hasta el 31 de octubre, exclusivo para miembros.",
-  "Nuevo Drop Exclusivo: Calzado Retro, Tech Fleece y Perfumes Jeydixon Lab ya en Lima"
+  "Obtén S/ 100 OFF en compras desde S/ 500 usando el código JEYDIXON100"
 ];
