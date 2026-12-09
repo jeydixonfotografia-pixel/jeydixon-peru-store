@@ -18,7 +18,7 @@
   <script src="https://unpkg.com/lucide@latest"></script>
 
   <!-- Estilos Personalizados Jeydixon Oficial -->
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20261209d" />
 
   <script>
     tailwind.config = {
@@ -54,14 +54,24 @@
           TIENDA ONLINE OFICIAL JEYDIXON PERÚ · EQUINOX INTERNATIONAL SAC
         </span>
       </div>
-      <div class="flex items-center gap-6 font-semibold">
+      <div id="header-guest-links" class="flex items-center gap-6 font-semibold">
         <a href="#tiendas" class="hover:text-black transition">Buscar tiendas en Lima</a>
         <span class="text-neutral-300">|</span>
         <a href="#ayuda" class="hover:text-black transition">Ayuda</a>
         <span class="text-neutral-300">|</span>
-        <a href="#club" class="hover:text-black transition">Únete a Jeydixon Club</a>
+        <button type="button" onclick="openAccountModal('register')" class="hover:text-black transition">Únete a Jeydixon Club</button>
         <span class="text-neutral-300">|</span>
-        <a href="#login" class="hover:text-black transition">Iniciar sesión</a>
+        <button type="button" onclick="openAccountModal('login')" class="hover:text-black transition font-bold text-black">Iniciar sesión</button>
+      </div>
+      <div id="header-user-links" class="hidden items-center gap-4 font-semibold">
+        <a href="#tiendas" class="hover:text-black transition">Buscar tiendas en Lima</a>
+        <span class="text-neutral-300">|</span>
+        <button type="button" onclick="openAccountModal('orders')" class="hover:text-black transition flex items-center gap-1.5 text-black font-bold">
+          <span class="w-2 h-2 rounded-full bg-green-600"></span>
+          <span id="header-user-greeting">Mi Cuenta</span>
+        </button>
+        <span class="text-neutral-300">|</span>
+        <button type="button" onclick="logoutUser()" class="hover:text-red-600 transition">Cerrar sesión</button>
       </div>
     </div>
 
@@ -137,8 +147,14 @@
           <i data-lucide="search" class="w-5 h-5"></i>
         </button>
 
+        <!-- Cuenta de Usuario / Login -->
+        <button id="open-account-btn" onclick="openAccountModal()" class="relative p-2 text-neutral-800 hover:text-black transition" aria-label="Mi Cuenta">
+          <i data-lucide="user" class="w-5 h-5"></i>
+          <span id="account-status-dot" class="hidden absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-green-600 border-2 border-white rounded-full"></span>
+        </button>
+
         <!-- Favoritos / Wishlist -->
-        <button id="open-wishlist-btn" onclick="openProductQuickView('shoe-001')" class="relative p-2 text-neutral-800 hover:text-black transition" aria-label="Favoritos">
+        <button id="open-wishlist-btn" class="relative p-2 text-neutral-800 hover:text-black transition" aria-label="Favoritos">
           <i data-lucide="heart" class="w-5 h-5"></i>
           <span class="wishlist-count-badge hidden absolute top-0.5 right-0.5 w-4 h-4 bg-red-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center">0</span>
         </button>
@@ -718,18 +734,6 @@
   </div>
 
   <!-- ======================================================== -->
-  <!-- MODAL: QUICK VIEW DE PRODUCTO CON SELECTOR DE TALLA -->
-  <!-- ======================================================== -->
-  <div id="quickview-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="relative bg-white rounded-3xl shadow-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto">
-      <button onclick="closeProductQuickView()" class="absolute top-4 right-4 z-20 w-10 h-10 rounded-full bg-neutral-100 hover:bg-neutral-200 flex items-center justify-center text-neutral-700 transition" aria-label="Cerrar vista rápida">
-        <i data-lucide="x" class="w-5 h-5"></i>
-      </button>
-      <div id="quickview-content"></div>
-    </div>
-  </div>
-
-  <!-- ======================================================== -->
   <!-- MODAL: BÚSQUEDA INSTANTÁNEA EN VIVO -->
   <!-- ======================================================== -->
   <div id="search-modal" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-md hidden flex items-start justify-center pt-16 px-4">
@@ -796,8 +800,8 @@
       <div class="flex flex-col gap-3 text-sm font-semibold text-neutral-600">
         <a href="#tiendas" class="hover:text-black">Buscar Tiendas en Lima</a>
         <a href="#ayuda" class="hover:text-black">Ayuda & Envíos</a>
-        <a href="#club" class="hover:text-black">Únete a Jeydixon Club</a>
-        <a href="#login" class="hover:text-black">Iniciar Sesión</a>
+        <button type="button" onclick="openAccountModal('register')" class="text-left hover:text-black">Únete a Jeydixon Club</button>
+        <button type="button" onclick="openAccountModal('login')" class="text-left hover:text-black font-bold text-black">Mi Cuenta / Iniciar Sesión</button>
       </div>
       <div class="mt-6 flex items-center gap-2 text-xs text-neutral-400">
         <span>🇵🇪 Perú · PEN (S/)</span>
@@ -808,10 +812,11 @@
   <!-- ======================================================== -->
   <!-- CONTENEDOR FLOTANTE PARA TOASTS -->
   <!-- ======================================================== -->
-  <div id="toast-container" class="fixed bottom-6 right-6 z-50 flex flex-col items-end pointer-events-none"></div>
+  <div id="toast-container" class="fixed bottom-6 left-6 z-50 flex flex-col items-start pointer-events-none"></div>
 
-  <!-- Scripts -->
-  <script src="products.js"></script>
-  <script src="app.js"></script>
+  <!-- Scripts (Supabase JS v2 + Catálogo + Lógica) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="products.js?v=20261209d"></script>
+  <script src="app.js?v=20261209d"></script>
 </body>
 </html>

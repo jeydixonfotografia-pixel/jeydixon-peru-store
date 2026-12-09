@@ -5,6 +5,8 @@ const PRODUCTS = [
   // ==========================================
   {
     id: "shoe-001",
+    sku: "JX-AJ4-2026-OG",
+    stock: 14,
     name: "Air Jordan 4 Retro 'Onyx & Gold'",
     brand: "Jordan",
     category: "Zapatos",
@@ -26,11 +28,21 @@ const PRODUCTS = [
     image: "https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=800&q=80",
     hoverImage: "https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?auto=format&fit=crop&w=800&q=80",
     description: "Una leyenda del baloncesto y el streetwear mundial. La Air Jordan 4 Retro fusiona cuero genuino flor premium con rejillas laterales de malla transpirable, soporte de talón moldeado y amortiguación visible Air-Sole para máxima comodidad en cada paso.",
-    highlights: ["Unidad Air-Sole visible en talón y antepié", "Cuero genuino premium de alta durabilidad", "Soporte de tobillo estructurado", "Suela de caucho con patrón espiga de tracción superior"]
+    highlights: ["Unidad Air-Sole visible en talón y antepié", "Cuero genuino premium de alta durabilidad", "Soporte de tobillo estructurado", "Suela de caucho con patrón espiga de tracción superior"],
+    specs: {
+      "Material exterior": "Cuero flor genuino y malla técnica",
+      "Amortiguación": "Unidad Air-Sole encapsulada + talón visible",
+      "Suela": "Caucho sólido con patrón espiga multidireccional",
+      "Ajuste": "Horma estándar (fiel a la talla)",
+      "Cierre": "Cordones planos con alas laterales de TPU",
+      "Garantía": "6 meses por defectos de fábrica (Equinox SAC)"
+    }
   },
   {
     id: "shoe-002",
     name: "Jeydixon Air Force 1 '07 LV8",
+    sku: "JX-AF1-07-LV8",
+    stock: 28,
     brand: "Jeydixon Sportswear",
     category: "Zapatos",
     categorySlug: "zapatos",
@@ -51,10 +63,20 @@ const PRODUCTS = [
     image: "https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?auto=format&fit=crop&w=800&q=80",
     hoverImage: "https://images.unsplash.com/photo-1600185365926-3a2ce3cdb9eb?auto=format&fit=crop&w=800&q=80",
     description: "La chispa de la gloria sigue viva en el calzado de baloncesto original. Confeccionada con revestimientos cosidos duraderos, acabados impecables y la tecnología de amortiguación Jeydixon Air encapsulada que marcó la historia urbana.",
-    highlights: ["Amortiguación Jeydixon Air diseñada para el juego", "Cuero suave de fácil limpieza", "Zona del tobillo acolchada de perfil bajo", "Perforaciones en la puntera para flujo de aire"]
+    highlights: ["Amortiguación Jeydixon Air diseñada para el juego", "Cuero suave de fácil limpieza", "Zona del tobillo acolchada de perfil bajo", "Perforaciones en la puntera para flujo de aire"],
+    specs: {
+      "Material exterior": "Cuero liso premium con costuras reforzadas",
+      "Entresuela": "Espuma EVA con cámara Air encapsulada",
+      "Suela": "Goma que no deja marcas con punto de pivote",
+      "Perfil": "Caña baja (Low-Top) con cuello acolchado",
+      "Ventilación": "Microperforaciones frontales en puntera",
+      "Garantía": "6 meses por defectos de fábrica (Equinox SAC)"
+    }
   },
   {
     id: "shoe-003",
+    sku: "JX-PEG-P2-RUN",
+    stock: 19,
     name: "Jeydixon Pegasus Plus 2 Turbo",
     brand: "Jeydixon Running",
     category: "Zapatos",
@@ -76,10 +98,20 @@ const PRODUCTS = [
     image: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=800&q=80",
     hoverImage: "https://images.unsplash.com/photo-1608231387042-66d1773070a5?auto=format&fit=crop&w=800&q=80",
     description: "Diseñada para corredores de asfalto y maratón. Integra la espuma Jeydixon ZoomX más ligera y reactiva en toda la mediasuela para brindar un retorno de energía sin precedentes y una transición fluida talón-punta.",
-    highlights: ["Espuma Jeydixon ZoomX de máxima respuesta", "Parte superior de Flyknit ultratranspirable", "Banda elástica en el mediopié para ajuste seguro", "Suela tipo gofre de alto agarre"]
+    highlights: ["Espuma Jeydixon ZoomX de máxima respuesta", "Parte superior de Flyknit ultratranspirable", "Banda elástica en el mediopié para ajuste seguro", "Suela tipo gofre de alto agarre"],
+    specs: {
+      "Peso aproximado": "224 g (talla US 9)",
+      "Drop talón-punta": "10 mm",
+      "Espuma": "ZoomX de longitud completa (retorno 85%)",
+      "Upper": "Tejido Flyknit sin costuras de alta ventilación",
+      "Superficie recomendada": "Asfalto, pista y maratón",
+      "Garantía": "6 meses por defectos de fábrica (Equinox SAC)"
+    }
   },
   {
     id: "shoe-004",
+    sku: "JX-DNK-OBS-04",
+    stock: 22,
     name: "Jeydixon Dunk Low Retro 'Obsidian Grey'",
     brand: "Jeydixon Sportswear",
     category: "Zapatos",
@@ -101,7 +133,15 @@ const PRODUCTS = [
     image: "https://images.unsplash.com/photo-1515955656352-a1fa3ffcd111?auto=format&fit=crop&w=800&q=80",
     hoverImage: "https://images.unsplash.com/photo-1579338559194-a162d19bf842?auto=format&fit=crop&w=800&q=80",
     description: "Creado para la cancha pero adoptado por la cultura de la calle, el ícono del básquetbol de los 80 regresa con revestimientos de cuero reluciente y los bloques de color universitarios originales.",
-    highlights: ["Parte superior de cuero flor que mejora con el uso", "Mediasuela de espuma que ofrece amortiguación liviana", "Cuello acolchado de perfil bajo elegante", "Suela circular de punto de pivote clásico"]
+    highlights: ["Parte superior de cuero flor que mejora con el uso", "Mediasuela de espuma que ofrece amortiguación liviana", "Cuello acolchado de perfil bajo elegante", "Suela circular de punto de pivote clásico"],
+    specs: {
+      "Material exterior": "Cuero auténtico con paneles en contraste",
+      "Entresuela": "Espuma ligera de alta densidad",
+      "Suela": "Caucho con círculos concéntricos de tracción",
+      "Forro interior": "Textil acolchado transpirable",
+      "Ajuste": "Regular Fit",
+      "Garantía": "6 meses por defectos de fábrica (Equinox SAC)"
+    }
   },
 
   // ==========================================
@@ -109,6 +149,8 @@ const PRODUCTS = [
   // ==========================================
   {
     id: "cloth-001",
+    sku: "JX-TF-WR-260",
+    stock: 31,
     name: "Jeydixon Tech Fleece Windrunner",
     brand: "Jeydixon Sportswear",
     category: "Ropa",
@@ -130,10 +172,20 @@ const PRODUCTS = [
     image: "https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=800&q=80",
     hoverImage: "https://images.unsplash.com/photo-1578587018452-892bacefd3f2?auto=format&fit=crop&w=800&q=80",
     description: "Nuestra emblemática tela Tech Fleece de tres capas ofrece una calidez superior sin añadir volumen adicional. Diseño de galón de 26 grados inspirado en la clásica casaca de running Windrunner de 1978.",
-    highlights: ["Tela Tech Fleece suave en ambos lados", "Bolsillo con cierre en la manga para llaves y teléfono", "Capucha de 4 paneles para cobertura aerodinámica", "Cierre bidireccional suave"]
+    highlights: ["Tela Tech Fleece suave en ambos lados", "Bolsillo con cierre en la manga para llaves y teléfono", "Capucha de 4 paneles para cobertura aerodinámica", "Cierre bidireccional suave"],
+    specs: {
+      "Composición": "53% Algodón orgánico / 47% Poliéster reciclado",
+      "Tecnología": "Tech Fleece tricapa aislante ultraligera",
+      "Corte": "Standard Fit ergonómico",
+      "Bolsillos": "2 laterales + 1 bolsillo sellado en manga",
+      "Cuidado": "Lavado a máquina en frío (no usar secadora)",
+      "Garantía": "90 días por defectos de confección"
+    }
   },
   {
     id: "cloth-002",
+    sku: "JX-ACG-SF-900",
+    stock: 11,
     name: "Jeydixon ACG Storm-FIT Cascade Rain Jacket",
     brand: "Jeydixon ACG",
     category: "Ropa",
@@ -155,10 +207,20 @@ const PRODUCTS = [
     image: "https://images.unsplash.com/photo-1544441893-675973e31985?auto=format&fit=crop&w=800&q=80",
     hoverImage: "https://images.unsplash.com/photo-1548883354-7622d03aca27?auto=format&fit=crop&w=800&q=80",
     description: "Probada en las condiciones más húmedas de Oregón y los Andes. La tecnología Jeydixon Storm-FIT ADV combina tela impermeable y cortaviento con ingeniería avanzada para mantener la transpirabilidad en tormentas.",
-    highlights: ["Sellado de costuras térmico 100% impermeable", "Capucha ajustable con visera rígida", "Plegable en su propio bolsillo lateral", "Mosquetón ACG militar incluido"]
+    highlights: ["Sellado de costuras térmico 100% impermeable", "Capucha ajustable con visera rígida", "Plegable en su propio bolsillo lateral", "Mosquetón ACG militar incluido"],
+    specs: {
+      "Tejido": "100% Nylon ripstop reciclado de 3 capas",
+      "Impermeabilidad": "Storm-FIT ADV con costuras termoselladas",
+      "Transpirabilidad": "Ventilaciones láser bajo brazos",
+      "Empacable": "Se guarda en bolsillo propio (Packable)",
+      "Accesorios": "Mosquetón de aluminio ACG incluido",
+      "Garantía": "1 año por defectos de sellado y cierres"
+    }
   },
   {
     id: "cloth-003",
+    sku: "JX-CF-JOG-330",
+    stock: 25,
     name: "Jeydixon Club Fleece Cargo Joggers",
     brand: "Jeydixon Sportswear",
     category: "Ropa",
@@ -180,10 +242,20 @@ const PRODUCTS = [
     image: "https://images.unsplash.com/photo-1624378439575-d8705ad7ae80?auto=format&fit=crop&w=800&q=80",
     hoverImage: "https://images.unsplash.com/photo-1552902865-b72c031ac5ea?auto=format&fit=crop&w=800&q=80",
     description: "Los joggers Jeydixon Club Fleece combinan un look deportivo clásico con la comodidad suave del tejido Fleece cepillado en el interior. Múltiples bolsillos laterales para almacenamiento práctico y estilo utilitario.",
-    highlights: ["Tejido Fleece cepillado de gran suavidad", "Puños acanalados para lucir tus zapatillas", "Pretina elástica con cordón de ajuste regulable", "Bolsillos cargo con broche seguro"]
+    highlights: ["Tejido Fleece cepillado de gran suavidad", "Puños acanalados para lucir tus zapatillas", "Pretina elástica con cordón de ajuste regulable", "Bolsillos cargo con broche seguro"],
+    specs: {
+      "Composición": "80% Algodón / 20% Poliéster Fleece cepillado",
+      "Gramaje": "300 g/m² (peso medio ideal todo el año)",
+      "Bolsillos": "2 frontales, 1 trasero, 2 cargo con solapa",
+      "Cintura": "Pretina elástica con cordón interno",
+      "Ajuste": "Tapered Fit (entallado hacia el tobillo)",
+      "Garantía": "90 días por defectos de confección"
+    }
   },
   {
     id: "cloth-004",
+    sku: "JX-SL-TEE-240",
+    stock: 42,
     name: "Jeydixon Solo Swoosh Heavyweight Tee",
     brand: "Jeydixon Lab",
     category: "Ropa",
@@ -205,7 +277,15 @@ const PRODUCTS = [
     image: "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=800&q=80",
     hoverImage: "https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?auto=format&fit=crop&w=800&q=80",
     description: "Confeccionada con algodón denso de alta textura para ofrecer un drapeado rígido y una estructura premium. El bordado sobrio del emblema en el pecho izquierdo refleja el minimalismo supremo de la línea Solo Swoosh.",
-    highlights: ["Algodón pesado de 240 g/m² de máxima caída", "Corte holgado que da libertad de movimiento", "Cuello de canalé reforzado indeformable", "Bordado en hilo de alta precisión"]
+    highlights: ["Algodón pesado de 240 g/m² de máxima caída", "Corte holgado que da libertad de movimiento", "Cuello de canalé reforzado indeformable", "Bordado en hilo de alta precisión"],
+    specs: {
+      "Composición": "100% Algodón peinado de fibra larga",
+      "Gramaje": "240 g/m² (Heavyweight Premium)",
+      "Corte": "Loose Fit (hombros ligeramente caídos)",
+      "Cuello": "Rib acanalado grueso anti-deformación",
+      "Acabado": "Pre-lavado enzimático suave",
+      "Garantía": "90 días por defectos de confección"
+    }
   },
 
   // ==========================================
@@ -213,6 +293,8 @@ const PRODUCTS = [
   // ==========================================
   {
     id: "frag-001",
+    sku: "JX-EDP-OBS-100",
+    stock: 16,
     name: "Jeydixon Obsidian Black Eau de Parfum",
     brand: "Jeydixon Fragrances Lab",
     category: "Perfumes",
@@ -233,10 +315,20 @@ const PRODUCTS = [
     image: "https://images.unsplash.com/photo-1594035910387-fea47794261f?auto=format&fit=crop&w=800&q=80",
     hoverImage: "https://images.unsplash.com/photo-1523293182086-7651a899d37f?auto=format&fit=crop&w=800&q=80",
     description: "Una declaración de poder, carácter y misterio nocturno. Creada por maestros perfumistas para acompañar a quienes dominan cada escenario. Apertura picante de pimienta rosa, corazón de cuero y fondo profundo de madera de sándalo y pachulí.",
-    highlights: ["Concentración Eau de Parfum (18% aceites esenciales)", "Fijación prolongada superior a 12 horas", "Vaporizador de microdifusión de precisión", "Frasco de cristal pesado con tapa magnética"]
+    highlights: ["Concentración Eau de Parfum (18% aceites esenciales)", "Fijación prolongada superior a 12 horas", "Vaporizador de microdifusión de precisión", "Frasco de cristal pesado con tapa magnética"],
+    specs: {
+      "Concentración": "Eau de Parfum (18% esencia pura)",
+      "Familia olfativa": "Amaderada Especiada Cuero",
+      "Notas de salida": "Pimienta negra de Madagascar y cardamomo",
+      "Notas de corazón": "Cuero toscano e incienso oscuro",
+      "Notas de fondo": "Madera de Oud, sándalo y ámbar seco",
+      "Duración estimada": "12 a 14 horas en piel"
+    }
   },
   {
     id: "frag-002",
+    sku: "JX-EDP-SOL-100",
+    stock: 23,
     name: "Jeydixon Solar Pulse Eau de Parfum",
     brand: "Jeydixon Fragrances Lab",
     category: "Perfumes",
@@ -257,10 +349,20 @@ const PRODUCTS = [
     image: "https://images.unsplash.com/photo-1547887537-6158d64c35b3?auto=format&fit=crop&w=800&q=80",
     hoverImage: "https://images.unsplash.com/photo-1616949755610-8c9bbc08f138?auto=format&fit=crop&w=800&q=80",
     description: "La chispa de energía pura que enciende tu día. Una explosión electrizante de cítricos mediterráneos combinados con flores blancas y un lecho de almizcle limpio. Perfecto para días intensos de entrenamiento y citas casuales.",
-    highlights: ["Salida chispeante de bergamota de Calabria y neroli", "Sensación energizante inmediata y refrescante", "Sin colorantes sintéticos, aceites nobles", "Presentación premium ideal para regalo"]
+    highlights: ["Salida chispeante de bergamota de Calabria y neroli", "Sensación energizante inmediata y refrescante", "Sin colorantes sintéticos, aceites nobles", "Presentación premium ideal para regalo"],
+    specs: {
+      "Concentración": "Eau de Parfum (16% esencia pura)",
+      "Familia olfativa": "Cítrica Aromática Fresca",
+      "Notas de salida": "Bergamota de Calabria y yuzu japonés",
+      "Notas de corazón": "Neroli, flor de azahar y sal marina",
+      "Notas de fondo": "Vetiver de Haití y almizcle blanco",
+      "Duración estimada": "8 a 10 horas en piel"
+    }
   },
   {
     id: "frag-003",
+    sku: "JX-EXT-VLV-050",
+    stock: 9,
     name: "Jeydixon Velvet Amber Extrait de Parfum",
     brand: "Jeydixon Fragrances Lab",
     category: "Perfumes",
@@ -281,10 +383,20 @@ const PRODUCTS = [
     image: "https://images.unsplash.com/photo-1592945403244-b3fbafd7f539?auto=format&fit=crop&w=800&q=80",
     hoverImage: "https://images.unsplash.com/photo-1588405748880-12d1d2a59f75?auto=format&fit=crop&w=800&q=80",
     description: "Pura sofisticación olfativa. La concentración Extrait de Parfum (25%) envuelve la piel con una estela sedosa y magnética. Notas tostadas de haba tonka, resinas orientales y cedro atlas que evolucionan a lo largo de 16 horas.",
-    highlights: ["Máxima concentración Extrait de Parfum", "Estela envolvente y cálida de gran proyección", "Ingredientes de perfumería nicho de Grasse, Francia", "Caja rígida de colección con grabado dorado"]
+    highlights: ["Máxima concentración Extrait de Parfum", "Estela envolvente y cálida de gran proyección", "Ingredientes de perfumería nicho de Grasse, Francia", "Caja rígida de colección con grabado dorado"],
+    specs: {
+      "Concentración": "Extrait de Parfum (25% esencia nicho)",
+      "Familia olfativa": "Oriental Ambarada Gourmand",
+      "Notas de salida": "Azafrán rojo y mandarina dulce",
+      "Notas de corazón": "Ámbar gris y haba tonka tostada",
+      "Notas de fondo": "Vainilla bourbon y cedro del Atlas",
+      "Duración estimada": "14 a 16 horas en piel"
+    }
   },
   {
     id: "frag-004",
+    sku: "JX-COL-AQU-100",
+    stock: 27,
     name: "Jeydixon Pure Sport Aqua Cologne",
     brand: "Jeydixon Fragrances Lab",
     category: "Perfumes",
@@ -305,7 +417,15 @@ const PRODUCTS = [
     image: "https://images.unsplash.com/photo-1523293182086-7651a899d37f?auto=format&fit=crop&w=800&q=80",
     hoverImage: "https://images.unsplash.com/photo-1594035910387-fea47794261f?auto=format&fit=crop&w=800&q=80",
     description: "Diseñado para la post-rutina de entrenamiento de alto rendimiento. Un golpe de aire marino glacial que reconforta los sentidos y prolonga la sensación de ducha fresca durante todo el día, incluso en el verano de Lima.",
-    highlights: ["Frescura acuática revitalizante instantánea", "Menta piperita y acorde marino de alta duración", "Fórmula hipoalergénica sin irritaciones", "Frasco ergonómico antiderrapante"]
+    highlights: ["Frescura acuática revitalizante instantánea", "Menta piperita y acorde marino de alta duración", "Fórmula hipoalergénica sin irritaciones", "Frasco ergonómico antiderrapante"],
+    specs: {
+      "Concentración": "Eau de Cologne Intense (12% esencia)",
+      "Familia olfativa": "Acuática Aromática Verde",
+      "Notas de salida": "Menta glacial, limón verde y ozono",
+      "Notas de corazón": "Bayas de enebro y lavanda alpina",
+      "Notas de fondo": "Musgo de roble y maderas blancas",
+      "Duración estimada": "6 a 8 horas en piel"
+    }
   }
 ];
 
