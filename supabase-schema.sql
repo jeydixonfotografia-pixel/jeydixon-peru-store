@@ -12,7 +12,8 @@ create table if not exists public.profiles (
   phone text default '',
   city text default 'Lima',
   avatar_url text not null default '',
-  jeyclub_points integer not null default 300,
+  jeyclub_member boolean not null default false,
+  jeyclub_points integer not null default 0,
   jeyclub_profile_bonus boolean not null default false,
   is_admin boolean not null default false,
   created_at timestamptz not null default now(),
@@ -20,7 +21,9 @@ create table if not exists public.profiles (
 );
 
 alter table public.profiles add column if not exists avatar_url text not null default '';
-alter table public.profiles add column if not exists jeyclub_points integer not null default 300;
+alter table public.profiles add column if not exists jeyclub_member boolean not null default false;
+alter table public.profiles add column if not exists jeyclub_points integer not null default 0;
+alter table public.profiles alter column jeyclub_points set default 0;
 alter table public.profiles add column if not exists jeyclub_profile_bonus boolean not null default false;
 alter table public.profiles add column if not exists is_admin boolean not null default false;
 
@@ -472,7 +475,10 @@ begin
   if pts_to_add > 0 then
     update public.profiles
     set
-      jeyclub_points = coalesce(jeyclub_points, 300) + pts_to_add,
+      jeyclub_points = case
+        when coalesce(jeyclub_member, false) then coalesce(jeyclub_points, 0) + pts_to_add
+        else coalesce(jeyclub_points, 0)
+      end,
       updated_at = now()
     where id = ord_rec.user_id
     returning jeyclub_points into new_pts;
@@ -485,10 +491,29 @@ begin
     'order_id', target_order_id,
     'status', 'Aprobado',
     'points_added', pts_to_add,
-    'new_points', coalesce(new_pts, 300)
+    'new_points', coalesce(new_pts, 0)
   );
 end;
 $$;
+
+-- Reiniciar balance JeyClub de todos los usuarios existentes a 0 (requiere afiliación previa en JeyClub)
+update public.profiles
+set
+  jeyclub_member = false,
+  jeyclub_points = 0,
+  jeyclub_profile_bonus = false,
+  updated_at = now();
+
+update auth.users
+set raw_user_meta_data = (
+  coalesce(raw_user_meta_data, '{}'::jsonb)
+  || jsonb_build_object(
+    'jeyclub_member', false,
+    'jeyclub_enrolled_v2', false,
+    'jeyclub_points', 0,
+    'jeyclub_profile_bonus', false
+  )
+);
 
 -- Garantizar rol admin en el perfil del propietario si ya existe
 update public.profiles

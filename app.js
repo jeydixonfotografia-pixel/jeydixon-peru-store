@@ -1540,7 +1540,11 @@ document.addEventListener("DOMContentLoaded", () => {
       if (grandTotal > 0) {
         const previewPts = calculateJeyClubPointsForPurchase(grandTotal);
         earnEl.className = "mb-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 font-semibold text-center";
-        earnEl.innerHTML = `Al aprobarse el pedido sumarás <strong class="text-black">+${previewPts.toLocaleString("es-PE")} pts JeyClub</strong> · ${state.pointsPerUsd} pts / $1 USD`;
+        if (state.user && !isUserJeyClubMember()) {
+          earnEl.innerHTML = `¿Quieres sumar <strong class="text-black">+${previewPts.toLocaleString("es-PE")} pts</strong>? <a href="jeyclub.html" class="underline font-black text-black">Únete gratis a JeyClub</a> antes de comprar.`;
+        } else {
+          earnEl.innerHTML = `Al aprobarse el pedido sumarás <strong class="text-black">+${previewPts.toLocaleString("es-PE")} pts JeyClub</strong> · ${state.pointsPerUsd} pts / $1 USD`;
+        }
         checkoutBtnRef.innerHTML = `<span>Generar Pedido · ${formatPrice(grandTotal)} (${state.currency === "USD" ? "USD" : "PEN"})</span><i data-lucide="message-circle" class="w-3.5 h-3.5"></i>`;
       } else {
         earnEl.className = "hidden";
@@ -1922,13 +1926,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
 
-    // 3.5 Inicializar puntos de bienvenida JeyClub si la cuenta aún no los tiene
-    if (user.user_metadata?.jeyclub_points === undefined && user.user_metadata?.jeyclub_points === undefined) {
-      const existingPts = Number(state.profile?.jeyclub_points || 0);
-      await saveJeyClubDataToSupabase({ points: existingPts > 0 ? existingPts : 300 });
-    }
-
-    // 4. Cargar Historial de Compras
+    // 4. Cargar Historial de Compras (sin regalar puntos JeyClub automáticamente)
     await loadUserOrders();
     updateHeaderAuthUI();
 
@@ -2021,7 +2019,11 @@ document.addEventListener("DOMContentLoaded", () => {
         userLinks.classList.remove("hidden");
         userLinks.classList.add("flex");
       }
-      if (greetingEl) greetingEl.textContent = `Hola, ${displayName} · ${getUserJeyClubPoints().toLocaleString("es-PE")} pts`;
+      if (greetingEl) {
+        greetingEl.textContent = isUserJeyClubMember()
+          ? `Hola, ${displayName} · ${getUserJeyClubPoints().toLocaleString("es-PE")} pts`
+          : `Hola, ${displayName}`;
+      }
       if (userLinks) {
         let adminPill = document.getElementById("header-admin-pill");
         if (isCurrentUserAdmin()) {
@@ -2063,12 +2065,17 @@ document.addEventListener("DOMContentLoaded", () => {
   // ========================================================
   // SISTEMA DE FIDELIZACIÓN JEYCLUB PERÚ
   // ========================================================
+  function isUserJeyClubMember() {
+    if (!state.user) return false;
+    return Boolean(state.profile?.jeyclub_member || state.user.user_metadata?.jeyclub_enrolled_v2);
+  }
+
   function getUserJeyClubPoints() {
-    if (!state.user) return 0;
+    if (!state.user || !isUserJeyClubMember()) return 0;
     const profPts = Number(state.profile?.jeyclub_points);
     const metaPts = Number(state.user.user_metadata?.jeyclub_points);
     const vals = [profPts, metaPts].filter(n => Number.isFinite(n) && n >= 0);
-    if (vals.length === 0) return 300;
+    if (vals.length === 0) return 0;
     return Math.floor(Math.max(...vals));
   }
 
@@ -2111,9 +2118,13 @@ document.addEventListener("DOMContentLoaded", () => {
     };
   }
 
-  async function saveJeyClubDataToSupabase({ points, profileBonus, reviews } = {}) {
+  async function saveJeyClubDataToSupabase({ member, points, profileBonus, reviews } = {}) {
     if (!sb || !state.user) return false;
     const metaPayload = {};
+    if (typeof member === "boolean") {
+      metaPayload.jeyclub_member = member;
+      metaPayload.jeyclub_enrolled_v2 = member;
+    }
     if (typeof points === "number") metaPayload.jeyclub_points = Math.max(0, Math.floor(points));
     if (typeof profileBonus === "boolean") metaPayload.jeyclub_profile_bonus = profileBonus;
     if (Array.isArray(reviews)) metaPayload.jeyclub_reviews = reviews;
@@ -2129,6 +2140,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (state.profile && Object.prototype.hasOwnProperty.call(state.profile, "jeyclub_points")) {
       const dbUpdate = {};
+      if (typeof member === "boolean" && Object.prototype.hasOwnProperty.call(state.profile, "jeyclub_member")) {
+        dbUpdate.jeyclub_member = member;
+      }
       if (typeof points === "number") dbUpdate.jeyclub_points = metaPayload.jeyclub_points;
       if (typeof profileBonus === "boolean") dbUpdate.jeyclub_profile_bonus = profileBonus;
       if (Object.keys(dbUpdate).length > 0) {
@@ -2201,7 +2215,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderJeyClubPage() {
     const box = document.getElementById("jeyclub-member-box");
     const tbody = document.getElementById("jeyclub-levels-table-body");
-    const isMember = Boolean(state.user);
+    const isMember = isUserJeyClubMember();
     const pts = getUserJeyClubPoints();
     const status = getJeyClubStatus(pts);
 
@@ -2289,6 +2303,33 @@ document.addEventListener("DOMContentLoaded", () => {
           </div>
         </div>
       `;
+    } else if (state.user) {
+      const displayName = state.profile?.full_name || state.user.user_metadata?.full_name || state.user.email.split("@")[0];
+      box.innerHTML = `
+        <div class="space-y-5">
+          <div class="flex items-center justify-between gap-3 border-b border-neutral-200 pb-4">
+            <div>
+              <span class="text-[11px] font-black uppercase tracking-widest text-amber-700 block">Activar Fidelización</span>
+              <h3 class="font-heading font-black text-xl text-neutral-900 mt-0.5">Hola, ${escapeHTML(displayName)}</h3>
+            </div>
+            <span class="text-xs font-black bg-neutral-100 text-neutral-700 px-3 py-1 rounded-full">0 PTS</span>
+          </div>
+
+          <p class="text-xs sm:text-sm text-neutral-600 leading-relaxed">
+            Tu cuenta de tienda está conectada (<strong class="text-black">${escapeHTML(state.user.email)}</strong>), pero <strong>aún no te has inscrito en JeyClub</strong>. Afíliate gratis aquí para activar el sistema de puntos y recibir tus primeros <strong class="text-amber-700">+300 puntos</strong>.
+          </p>
+
+          <form onsubmit="enrollLoggedInUserInJeyClub(event)" class="space-y-3">
+            <label class="flex items-start gap-2.5 text-[11px] text-neutral-600 cursor-pointer bg-neutral-50 p-3 rounded-xl border border-neutral-200">
+              <input id="jc-enroll-adult-check" type="checkbox" required class="mt-0.5 accent-black rounded" />
+              <span>Confirmo que tengo al menos <strong>18 años</strong>, resido legalmente en <strong>Perú</strong> y deseo unirme gratis a <strong>JeyClub</strong>.</span>
+            </label>
+            <button id="jc-enroll-btn" type="submit" class="w-full btn-jeydixon-black py-3.5 text-xs uppercase tracking-wider font-black shadow-lg">
+              Unirme Gratis a JeyClub (+300 pts)
+            </button>
+          </form>
+        </div>
+      `;
     } else {
       box.innerHTML = `
         <div>
@@ -2342,6 +2383,37 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  window.enrollLoggedInUserInJeyClub = async function(e) {
+    e.preventDefault();
+    if (!sb || !state.user) return;
+    const isAdult = document.getElementById("jc-enroll-adult-check")?.checked;
+    if (!isAdult) {
+      showToast("Debes confirmar que tienes al menos 18 años y resides en Perú.");
+      return;
+    }
+
+    const btn = document.getElementById("jc-enroll-btn");
+    if (btn) { btn.disabled = true; btn.textContent = "Activando membresía..."; }
+
+    const fullName = state.profile?.full_name || state.user.user_metadata?.full_name || "";
+    const phone = state.profile?.phone || state.user.user_metadata?.phone || "";
+    const city = state.profile?.city || state.user.user_metadata?.city || "";
+    const profileReady = Boolean(fullName.trim() && phone.trim() && city.trim());
+    const initialPts = profileReady ? 400 : 300;
+
+    await saveJeyClubDataToSupabase({
+      member: true,
+      points: initialPts,
+      profileBonus: profileReady
+    });
+
+    if (btn) { btn.disabled = false; btn.textContent = "Unirme Gratis a JeyClub (+300 pts)"; }
+    updateHeaderAuthUI();
+    renderJeyClubPage();
+    initIcons();
+    showToast(`¡Bienvenido a JeyClub! Se acreditaron +${initialPts} puntos iniciales.`);
+  };
+
   window.submitJeyClubJoinForm = async function(e) {
     e.preventDefault();
     if (!sb) return;
@@ -2370,6 +2442,8 @@ document.addEventListener("DOMContentLoaded", () => {
           full_name: fullName,
           phone,
           city,
+          jeyclub_member: true,
+          jeyclub_enrolled_v2: true,
           jeyclub_points: startingPoints,
           jeyclub_profile_bonus: completeProfile,
           jeyclub_reviews: []
@@ -2415,6 +2489,20 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
+    if (!isUserJeyClubMember()) {
+      box.innerHTML = `
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <span class="inline-flex items-center gap-1.5 text-[10px] font-black bg-[#c5a059] text-black px-2.5 py-0.5 rounded-full uppercase">JeyClub · +50 Puntos</span>
+            <h3 class="font-heading font-black text-base text-neutral-900 mt-1.5">Opina sobre este producto</h3>
+            <p class="text-xs text-neutral-600 mt-1">Afíliate gratis a <strong>JeyClub</strong> para activar tu sistema de puntos y ganar <strong>+50 pts</strong> por reseña.</p>
+          </div>
+          <a href="jeyclub.html" class="btn-jeydixon-black py-2 px-4 text-[11px] whitespace-nowrap">Unirme a JeyClub</a>
+        </div>
+      `;
+      return;
+    }
+
     if (existing) {
       box.innerHTML = `
         <div>
@@ -2455,7 +2543,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   window.submitProductReview = async function(e, productId) {
     e.preventDefault();
-    if (!sb || !state.user) return;
+    if (!sb || !state.user || !isUserJeyClubMember()) return;
     const rating = Number(document.getElementById("pd-review-rating")?.value || 5);
     const comment = document.getElementById("pd-review-text")?.value.trim();
     if (!comment) return;
@@ -3509,7 +3597,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   async function saveAvatarToSupabase(dataUrl) {
-    if (!sb || !state.user) return;
+    if (!sb || !state.user || !isUserJeyClubMember()) return;
     try {
       const { data: authData, error: authErr } = await sb.auth.updateUser({
         data: { avatar_url: dataUrl }
@@ -3720,11 +3808,12 @@ document.addEventListener("DOMContentLoaded", () => {
     if (state.accountTab === "admin" && !isAdmin) {
       state.accountTab = "profile";
     }
+    const isJeyMember = isUserJeyClubMember();
     const jeyPts = getUserJeyClubPoints();
     const jeyStatus = getJeyClubStatus(jeyPts);
     const menuItems = [
       { id: "profile", label: "Mi Perfil y Foto", icon: "user" },
-      { id: "jeyclub", label: "JeyClub y Puntos", icon: "crown", count: `${jeyPts.toLocaleString("es-PE")} pts` },
+      { id: "jeyclub", label: "JeyClub y Puntos", icon: "crown", count: isJeyMember ? `${jeyPts.toLocaleString("es-PE")} pts` : "0 pts" },
       { id: "orders", label: "Historial de Compras", icon: "package", count: state.orders.length },
       { id: "favorites", label: "Mis Favoritos", icon: "heart", count: favProducts.length },
       { id: "cart", label: "Mi Bolsa Guardada", icon: "shopping-bag", count: totalCartUnits },
@@ -3756,22 +3845,28 @@ document.addEventListener("DOMContentLoaded", () => {
 
             <h2 class="font-heading font-black text-lg text-neutral-900 mt-3 leading-tight">${displayName}</h2>
             <p class="text-xs text-neutral-500 truncate max-w-full mt-0.5">${state.user.email}</p>
-            <span class="mt-2 inline-flex items-center gap-1.5 text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-300 px-2.5 py-0.5 rounded-full uppercase">
-              <span class="w-1.5 h-1.5 rounded-full bg-[#c5a059]"></span>
-              Miembro JeyClub · ${jeyStatus.current.title}
+            <span class="mt-2 inline-flex items-center gap-1.5 text-[10px] font-bold ${isJeyMember ? "bg-amber-50 text-amber-900 border-amber-300" : "bg-neutral-100 text-neutral-600 border-neutral-200"} border px-2.5 py-0.5 rounded-full uppercase">
+              <span class="w-1.5 h-1.5 rounded-full ${isJeyMember ? "bg-[#c5a059]" : "bg-neutral-400"}"></span>
+              ${isJeyMember ? `Miembro JeyClub · ${jeyStatus.current.title}` : "Sin afiliación JeyClub"}
             </span>
             <div class="mt-3 w-full bg-[#111111] text-white rounded-2xl p-3.5 text-left">
               <div class="flex items-center justify-between text-[10px] uppercase tracking-widest text-neutral-400 font-bold">
                 <span>Saldo JeyClub</span>
-                <span class="text-[#c5a059]">${jeyStatus.current.title}</span>
+                <span class="text-[#c5a059]">${isJeyMember ? jeyStatus.current.title : "No inscrito"}</span>
               </div>
               <div class="font-heading font-black text-xl text-white mt-0.5">${jeyPts.toLocaleString("es-PE")} <span class="text-xs text-[#c5a059]">PTS</span></div>
-              <div class="mt-2 w-full h-1.5 bg-neutral-800 rounded-full overflow-hidden">
-                <div class="h-full bg-[#c5a059] rounded-full" style="width: ${jeyStatus.progressPct}%"></div>
-              </div>
-              <button type="button" onclick="switchAccountTab('jeyclub')" class="mt-2.5 text-[11px] font-bold text-[#c5a059] hover:underline">
-                Ver niveles y beneficios →
-              </button>
+              ${isJeyMember ? `
+                <div class="mt-2 w-full h-1.5 bg-neutral-800 rounded-full overflow-hidden">
+                  <div class="h-full bg-[#c5a059] rounded-full" style="width: ${jeyStatus.progressPct}%"></div>
+                </div>
+                <button type="button" onclick="switchAccountTab('jeyclub')" class="mt-2.5 text-[11px] font-bold text-[#c5a059] hover:underline">
+                  Ver niveles y beneficios →
+                </button>
+              ` : `
+                <a href="jeyclub.html" class="mt-2.5 inline-block text-[11px] font-bold text-[#c5a059] hover:underline">
+                  Unirme gratis a JeyClub (+300 pts) →
+                </a>
+              `}
             </div>
           </div>
 
@@ -4074,45 +4169,64 @@ document.addEventListener("DOMContentLoaded", () => {
               </div>
 
               <!-- Tarjeta de Puntos y Nivel Actual -->
-              <div class="bg-[#111111] text-white rounded-3xl p-6 sm:p-8 shadow-lg">
-                <div class="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <span class="inline-flex items-center gap-1.5 text-[11px] font-black bg-[#c5a059] text-black px-3 py-1 rounded-full uppercase mb-3">
-                      <i data-lucide="crown" class="w-3.5 h-3.5"></i>
-                      Miembro Activo · ${jeyStatus.current.title}
-                    </span>
-                    <div class="jeydixon-heavy text-4xl sm:text-5xl text-white">
-                      ${jeyPts.toLocaleString("es-PE")} <span class="text-xl text-[#c5a059]">PUNTOS</span>
+              ${!isJeyMember ? `
+                <div class="bg-[#111111] text-white rounded-3xl p-6 sm:p-8 shadow-lg">
+                  <span class="inline-flex items-center gap-1.5 text-[11px] font-black bg-neutral-800 text-neutral-200 px-3 py-1 rounded-full uppercase mb-3">
+                    Cuenta Estándar · Aún no estás inscrito
+                  </span>
+                  <div class="jeydixon-heavy text-4xl sm:text-5xl text-white">
+                    0 <span class="text-xl text-[#c5a059]">PUNTOS</span>
+                  </div>
+                  <p class="text-xs sm:text-sm text-neutral-300 mt-3 max-w-xl leading-relaxed">
+                    Para empezar a acumular puntos con tus compras, reseñas y bonos de bienvenida, primero debes registrarte gratuitamente en <strong class="text-white">JeyClub</strong>.
+                  </p>
+                  <div class="mt-5">
+                    <a href="jeyclub.html" class="btn-jeydixon-white text-xs font-black uppercase tracking-wider py-3 px-6">
+                      Unirme Gratis a JeyClub (+300 pts) →
+                    </a>
+                  </div>
+                </div>
+              ` : `
+                <div class="bg-[#111111] text-white rounded-3xl p-6 sm:p-8 shadow-lg">
+                  <div class="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                      <span class="inline-flex items-center gap-1.5 text-[11px] font-black bg-[#c5a059] text-black px-3 py-1 rounded-full uppercase mb-3">
+                        <i data-lucide="crown" class="w-3.5 h-3.5"></i>
+                        Miembro Activo · ${jeyStatus.current.title}
+                      </span>
+                      <div class="jeydixon-heavy text-4xl sm:text-5xl text-white">
+                        ${jeyPts.toLocaleString("es-PE")} <span class="text-xl text-[#c5a059]">PUNTOS</span>
+                      </div>
+                    </div>
+                    <div class="text-left sm:text-right text-xs text-neutral-300 max-w-xs">
+                      ${jeyStatus.nextLevel
+                        ? `<p>Te faltan <strong class="text-white">${jeyStatus.pointsToNext.toLocaleString("es-PE")} puntos</strong> para alcanzar el <strong class="text-[#c5a059]">${jeyStatus.nextLevel.title}</strong> (${jeyStatus.nextLevel.rangeLabel}).</p>`
+                        : `<p class="text-[#c5a059] font-bold">¡Has alcanzado el nivel máximo de JeyClub en Perú!</p>`}
                     </div>
                   </div>
-                  <div class="text-left sm:text-right text-xs text-neutral-300 max-w-xs">
-                    ${jeyStatus.nextLevel
-                      ? `<p>Te faltan <strong class="text-white">${jeyStatus.pointsToNext.toLocaleString("es-PE")} puntos</strong> para alcanzar el <strong class="text-[#c5a059]">${jeyStatus.nextLevel.title}</strong> (${jeyStatus.nextLevel.rangeLabel}).</p>`
-                      : `<p class="text-[#c5a059] font-bold">¡Has alcanzado el nivel máximo de JeyClub en Perú!</p>`}
+
+                  <div class="mt-5 w-full h-3 bg-neutral-800 rounded-full overflow-hidden">
+                    <div class="h-full bg-[#c5a059] rounded-full transition-all duration-500" style="width: ${jeyStatus.progressPct}%"></div>
+                  </div>
+
+                  <div class="mt-5 pt-4 border-t border-neutral-800 flex flex-wrap items-center justify-between gap-3 text-xs text-neutral-300">
+                    <span><strong class="text-white">Beneficio de tu nivel:</strong> ${jeyStatus.current.benefit}</span>
+                    <span class="text-neutral-400">Vigencia: 12 meses</span>
                   </div>
                 </div>
-
-                <div class="mt-5 w-full h-3 bg-neutral-800 rounded-full overflow-hidden">
-                  <div class="h-full bg-[#c5a059] rounded-full transition-all duration-500" style="width: ${jeyStatus.progressPct}%"></div>
-                </div>
-
-                <div class="mt-5 pt-4 border-t border-neutral-800 flex flex-wrap items-center justify-between gap-3 text-xs text-neutral-300">
-                  <span><strong class="text-white">Beneficio de tu nivel:</strong> ${jeyStatus.current.benefit}</span>
-                  <span class="text-neutral-400">Vigencia: 12 meses</span>
-                </div>
-              </div>
+              `}
 
               <!-- Cómo seguir sumando -->
               <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div class="p-4 rounded-2xl bg-neutral-50 border border-neutral-200">
-                  <span class="text-[10px] font-black bg-green-100 text-green-800 px-2 py-0.5 rounded-full uppercase">Acreditado</span>
+                  <span class="text-[10px] font-black ${isJeyMember ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"} px-2 py-0.5 rounded-full uppercase">${isJeyMember ? "Acreditado" : "Al unirte"}</span>
                   <h4 class="font-heading font-black text-sm text-neutral-900 mt-2">+300 pts Registro</h4>
                   <p class="text-[11px] text-neutral-600 mt-1">Bono instantáneo al unirte gratis.</p>
                 </div>
                 <div class="p-4 rounded-2xl bg-neutral-50 border border-neutral-200">
-                  <span class="text-[10px] font-black ${hasJeyClubProfileBonus() ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"} px-2 py-0.5 rounded-full uppercase">${hasJeyClubProfileBonus() ? "Acreditado" : "Disponible"}</span>
+                  <span class="text-[10px] font-black ${isJeyMember && hasJeyClubProfileBonus() ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"} px-2 py-0.5 rounded-full uppercase">${isJeyMember && hasJeyClubProfileBonus() ? "Acreditado" : "Disponible"}</span>
                   <h4 class="font-heading font-black text-sm text-neutral-900 mt-2">+100 pts Perfil</h4>
-                  <p class="text-[11px] text-neutral-600 mt-1">${hasJeyClubProfileBonus() ? "Datos completos guardados." : '<button type="button" onclick="switchAccountTab(\'profile\')" class="underline font-bold text-black">Completa tu perfil aquí</button>.'}</p>
+                  <p class="text-[11px] text-neutral-600 mt-1">${isJeyMember && hasJeyClubProfileBonus() ? "Datos completos guardados." : '<button type="button" onclick="switchAccountTab(\'profile\')" class="underline font-bold text-black">Completa tu perfil aquí</button>.'}</p>
                 </div>
                 <div class="p-4 rounded-2xl bg-neutral-50 border border-neutral-200">
                   <span class="text-[10px] font-black bg-black text-white px-2 py-0.5 rounded-full uppercase">${state.pointsPerUsd} pts / $1 USD</span>
@@ -4129,7 +4243,7 @@ document.addEventListener("DOMContentLoaded", () => {
               <!-- Tabla Física de Niveles y Beneficios -->
               <div>
                 <h3 class="font-heading font-black text-lg text-neutral-900 mb-3">Tabla de Niveles y Beneficios JeyClub</h3>
-                ${renderJeyClubLevelsTableHTML(jeyPts, true)}
+                ${renderJeyClubLevelsTableHTML(jeyPts, isJeyMember)}
                 <p class="mt-3 text-[11px] text-neutral-500 leading-relaxed">
                   <strong>Tipo de cambio oficial del día:</strong> 1 USD = S/ ${state.exchangeRate.toFixed(2)} PEN (equivalente a ${state.pointsPerUsd} puntos JeyClub por cada $1.00 USD o cada S/ ${state.exchangeRate.toFixed(2)} de compra).
                   Los puntos tienen vigencia de 12 meses, no son canjeables directamente por dinero ni transferibles.
@@ -4309,8 +4423,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const btn = document.getElementById("reg-submit-btn");
     if (btn) { btn.disabled = true; btn.textContent = "Creando cuenta..."; }
 
-    const completeProfile = Boolean(fullName && phone && city);
-    const startingPoints = completeProfile ? 400 : 300;
     const { data, error } = await sb.auth.signUp({
       email,
       password,
@@ -4319,8 +4431,10 @@ document.addEventListener("DOMContentLoaded", () => {
           full_name: fullName,
           phone,
           city,
-          jeyclub_points: startingPoints,
-          jeyclub_profile_bonus: completeProfile,
+          jeyclub_member: false,
+          jeyclub_enrolled_v2: false,
+          jeyclub_points: 0,
+          jeyclub_profile_bonus: false,
           jeyclub_reviews: []
         },
         emailRedirectTo: new URL("account.html", window.location.href).href
@@ -4340,7 +4454,7 @@ document.addEventListener("DOMContentLoaded", () => {
         window.location.href = "index.html?openCart=1";
         return;
       }
-      showToast(`¡Cuenta creada! Bienvenido a JeyClub (+${startingPoints} pts).`);
+      showToast("¡Cuenta creada! Empiezas con 0 pts; únete a JeyClub para acumular puntos.");
       renderAccountPage();
       initIcons();
     } else {
@@ -4367,20 +4481,23 @@ document.addEventListener("DOMContentLoaded", () => {
 
   window.submitProfileForm = async function(e) {
     e.preventDefault();
-    if (!sb || !state.user) return;
+    if (!sb || !state.user || !isUserJeyClubMember()) return;
     const fullName = document.getElementById("prof-name").value.trim();
     const phone = document.getElementById("prof-phone").value.trim();
     const city = document.getElementById("prof-city").value.trim() || "Lima";
 
-    const awardBonus = Boolean(fullName && phone && city && !hasJeyClubProfileBonus());
-    const nextPoints = getUserJeyClubPoints() + (awardBonus ? 100 : 0);
-    const nextBonusState = hasJeyClubProfileBonus() || awardBonus;
+    const isMember = isUserJeyClubMember();
+    const awardBonus = Boolean(isMember && fullName && phone && city && !hasJeyClubProfileBonus());
+    const nextPoints = isMember ? getUserJeyClubPoints() + (awardBonus ? 100 : 0) : 0;
+    const nextBonusState = isMember ? (hasJeyClubProfileBonus() || awardBonus) : false;
 
     const { data: updUser } = await sb.auth.updateUser({
       data: {
         full_name: fullName,
         phone,
         city,
+        jeyclub_member: isMember,
+        jeyclub_enrolled_v2: isMember,
         jeyclub_points: nextPoints,
         jeyclub_profile_bonus: nextBonusState
       }
@@ -4423,7 +4540,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   window.submitUpdatePasswordForm = async function(e) {
     e.preventDefault();
-    if (!sb || !state.user) return;
+    if (!sb || !state.user || !isUserJeyClubMember()) return;
     const newPassword = document.getElementById("sec-new-pass").value;
     const confirmPassword = document.getElementById("sec-new-pass-confirm").value;
 
@@ -4668,7 +4785,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const customerEmail = state.user.email || "";
       const customerPhone = (state.profile && state.profile.phone) || state.user.user_metadata?.phone || "No registrado";
       const customerNotes = document.getElementById("cart-order-notes")?.value.trim() || "";
-      const pendingPts = calculateJeyClubPointsForPurchase(total);
+      const pendingPts = isUserJeyClubMember() ? calculateJeyClubPointsForPurchase(total) : 0;
 
       checkoutBtn.disabled = true;
       checkoutBtn.textContent = "Generando pedido...";
