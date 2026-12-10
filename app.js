@@ -2614,19 +2614,21 @@ document.addEventListener("DOMContentLoaded", () => {
   window.approveAdminOrder = async function(orderId) {
     if (!sb || !isCurrentUserAdmin() || !orderId) return;
     const ord = state.adminOrders.find(o => o.id === orderId);
-    const pendingPts = Number(ord?.points_earned || calculateJeyClubPointsForPurchase(ord?.total || 0));
+    const custProf = state.adminProfiles.find(p => p.id === ord?.user_id);
+    const custIsJeyClub = Boolean(custProf?.jeyclub_member);
+    const pendingPts = custIsJeyClub ? Number(ord?.points_earned || calculateJeyClubPointsForPurchase(ord?.total || 0)) : 0;
 
     // 1. Intentar vía función RPC atómica (actualiza pedido a 'Aprobado' y acredita puntos en Postgres)
     const { data: rpcData, error: rpcErr } = await sb.rpc("admin_approve_order", { target_order_id: orderId });
     if (!rpcErr && rpcData) {
       if (ord) {
         ord.status = "Aprobado";
-        ord.points_awarded = true;
+        ord.points_awarded = custIsJeyClub;
       }
       await loadAdminDashboardData();
       renderAdminDashboard();
       initIcons();
-      const added = Number(rpcData.points_added ?? pendingPts);
+      const added = custIsJeyClub ? Number(rpcData.points_added ?? pendingPts) : 0;
       showToast(added > 0
         ? `¡Pedido confirmado como Aprobado! +${added} pts JeyClub sumados al cliente.`
         : "¡Pedido confirmado como Aprobado!");
@@ -2644,10 +2646,9 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    if (ord && !ord.points_awarded && ord.user_id && pendingPts > 0) {
-      const custProf = state.adminProfiles.find(p => p.id === ord.user_id);
+    if (ord && custIsJeyClub && !ord.points_awarded && ord.user_id && pendingPts > 0) {
       if (custProf) {
-        const nextPts = Number(custProf.jeyclub_points ?? 300) + pendingPts;
+        const nextPts = Number(custProf.jeyclub_points ?? 0) + pendingPts;
         await sb.from("profiles").update({ jeyclub_points: nextPts }).eq("id", ord.user_id);
       }
       ord.points_awarded = true;
@@ -2656,7 +2657,9 @@ document.addEventListener("DOMContentLoaded", () => {
     await loadAdminDashboardData();
     renderAdminDashboard();
     initIcons();
-    showToast(`Pedido confirmado como Aprobado (+${pendingPts} pts JeyClub).`);
+    showToast(custIsJeyClub && pendingPts > 0
+      ? `Pedido confirmado como Aprobado (+${pendingPts} pts JeyClub).`
+      : "¡Pedido confirmado como Aprobado!");
   };
 
   window.openAdminProductForm = function(productId = null) {
@@ -3708,11 +3711,15 @@ document.addEventListener("DOMContentLoaded", () => {
                         </p>
                         <p class="text-[11px] text-neutral-500">
                           ${new Date(ord.created_at).toLocaleString("es-PE")} ·
-                          ${ord.points_awarded
-                            ? `<strong class="text-green-700">+${ptsEarned} pts JeyClub acreditados</strong>`
-                            : st === "Cancelado"
-                              ? `<strong class="text-red-700">Pedido cancelado · Sin puntos JeyClub</strong>`
-                              : `<strong class="text-amber-800">+${ptsEarned} pts JeyClub pendientes (se suman al aprobar)</strong>`}
+                          ${!prof?.jeyclub_member
+                            ? (st === "Cancelado"
+                                ? `<strong class="text-red-700">Estado: Cancelado</strong> · <span>Sin afiliación JeyClub</span>`
+                                : `<span>Estado: <strong>${escapeHTML(st)}</strong> · Sin afiliación JeyClub</span>`)
+                            : ord.points_awarded
+                              ? `<strong class="text-green-700">+${ptsEarned} pts JeyClub acreditados</strong>`
+                              : st === "Cancelado"
+                                ? `<strong class="text-red-700">Pedido cancelado · Sin puntos JeyClub</strong>`
+                                : `<strong class="text-amber-800">+${ptsEarned} pts JeyClub pendientes (se suman al aprobar)</strong>`}
                         </p>
                         ${renderOrderTimelineHTML(st)}
                         ${ord.customer_notes ? `
@@ -3726,7 +3733,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         <div class="flex flex-wrap items-center justify-end gap-2">
                           ${st === "Pendiente" ? `
                             <button type="button" onclick="approveAdminOrder('${ord.id}')" class="btn-jeydixon-black py-2 px-4 text-xs font-black uppercase tracking-wider shadow-sm">
-                              ✓ Aceptar y Aprobar (+${ptsEarned} pts)
+                              ${prof?.jeyclub_member && ptsEarned > 0 ? `✓ Aceptar y Aprobar (+${ptsEarned} pts)` : "✓ Aceptar y Aprobar"}
                             </button>
                             <button type="button" onclick="updateAdminOrderStatus('${ord.id}', 'Cancelado')" class="px-3 py-2 rounded-full border border-red-300 text-red-700 hover:bg-red-50 text-xs font-bold">
                               Cancelar
@@ -4585,7 +4592,9 @@ document.addEventListener("DOMContentLoaded", () => {
                   <div class="p-4 rounded-2xl bg-green-50 border border-green-200 flex flex-wrap items-center justify-between gap-3 text-xs text-green-900">
                     <div>
                       <strong class="block text-sm">¡Tu pedido fue generado como Pendiente!</strong>
-                      <span>Envía el detalle a nuestro WhatsApp oficial (+51 981 280 225) para que el administrador lo confirme y acredite tus puntos JeyClub.</span>
+                      <span>${isUserJeyClubMember()
+                        ? "Envía el detalle a nuestro WhatsApp oficial (+51 981 280 225) para que el administrador lo confirme y acredite tus puntos JeyClub."
+                        : "Envía el detalle a nuestro WhatsApp oficial (+51 981 280 225) para que el administrador confirme tu pedido."}</span>
                     </div>
                     <a href="${escapeHTML(sessionStorage.getItem("jeydixon_last_wa_url"))}" target="_blank" rel="noopener noreferrer" class="btn-jeydixon-black py-2.5 px-4 text-xs font-black whitespace-nowrap">
                       Abrir WhatsApp con mi pedido →
@@ -4607,7 +4616,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     : st === "Cancelado"
                       ? "bg-red-100 text-red-800"
                       : "bg-green-100 text-green-800";
-                  const ptsVal = Number(order.points_earned || calculateJeyClubPointsForPurchase(order.total || 0));
+                  const isJeyClub = isUserJeyClubMember();
+                  const ptsVal = isJeyClub ? Number(order.points_earned || calculateJeyClubPointsForPurchase(order.total || 0)) : 0;
                   return `
                   <div class="rounded-2xl border border-neutral-200 overflow-hidden bg-white shadow-xs">
                     <div class="bg-neutral-50 px-5 py-4 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -4619,10 +4629,14 @@ document.addEventListener("DOMContentLoaded", () => {
                         <p class="text-neutral-500">${new Date(order.created_at).toLocaleString("es-PE")} · Envío a: <strong class="text-neutral-700">${escapeHTML(order.shipping_address || "Lima, Perú")}</strong></p>
                         <p class="text-[11px] font-semibold ${isPending ? "text-amber-800" : st === "Cancelado" ? "text-red-700" : "text-green-700"}">
                           ${isPending
-                            ? `Esperando confirmación del administrador · +${ptsVal} pts JeyClub se sumarán al aprobarse.`
+                            ? (isJeyClub && ptsVal > 0
+                                ? `Estado: Pendiente · Esperando confirmación del administrador (+${ptsVal} pts JeyClub se sumarán al aprobarse).`
+                                : "Estado: Pendiente · Esperando confirmación del administrador.")
                             : st === "Cancelado"
-                              ? "Pedido cancelado · No acumuló puntos JeyClub."
-                              : `Estado: ${escapeHTML(st)} · +${ptsVal} pts JeyClub acreditados.`}
+                              ? (isJeyClub ? "Estado: Cancelado · No acumuló puntos JeyClub." : "Estado: Cancelado.")
+                              : (isJeyClub && ptsVal > 0
+                                ? `Estado: ${escapeHTML(st)} · +${ptsVal} pts JeyClub acreditados.`
+                                : `Estado: ${escapeHTML(st)}.`)}
                         </p>
                         ${renderOrderTimelineHTML(st)}
                       </div>
