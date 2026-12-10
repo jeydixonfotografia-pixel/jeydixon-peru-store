@@ -40,13 +40,31 @@ document.addEventListener("DOMContentLoaded", () => {
     return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_EXCHANGE_RATE;
   }
 
+  function readCachedSupabaseUser() {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && /^sb-.*-auth-token$/.test(k)) {
+          const raw = localStorage.getItem(k);
+          if (!raw) continue;
+          const parsed = JSON.parse(raw);
+          const u = parsed?.user || parsed?.currentSession?.user || parsed?.session?.user || null;
+          if (u && u.id) return u;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  const cachedBootUser = readCachedSupabaseUser();
+
   const state = {
     cart: JSON.parse(localStorage.getItem("jeydixon_cart") || "[]"),
     wishlist: JSON.parse(localStorage.getItem("jeydixon_wishlist") || "[]"),
     orders: [],
-    user: null,
+    user: cachedBootUser,
     profile: null,
-    authChecking: Boolean(sb),
+    authChecking: Boolean(sb) && !cachedBootUser,
     schemaReady: true,
     storeSettingsReady: true,
     currency: localStorage.getItem("jeydixon_currency") === "USD" ? "USD" : "PEN",
@@ -1755,12 +1773,60 @@ document.addEventListener("DOMContentLoaded", () => {
     // Cargar configuración, catálogo y promociones en paralelo sin bloquear la restauración de sesión
     const storeBootPromise = Promise.all([loadStoreSettings(), loadStoreCatalog(), loadStorePromotions()]);
 
+    // Registrar listener de sesión inmediatamente antes de esperar al catálogo/configuración
+    sb.auth.onAuthStateChange(async (event, session) => {
+      state.authChecking = false;
+      if (event === "PASSWORD_RECOVERY") {
+        if (session && session.user) {
+          await handleSignedInUser(session.user);
+        }
+        if (document.getElementById("account-page-container")) {
+          state.accountTab = "security";
+          renderAccountPage();
+          initIcons();
+          showToast("Ingresa tu nueva contraseña para actualizarla.");
+        } else {
+          goToAccount("security");
+        }
+        return;
+      }
+
+      if (session && session.user) {
+        if (!state.user || state.user.id !== session.user.id || !state.profile) {
+          await handleSignedInUser(session.user);
+        }
+      } else if (event === "SIGNED_OUT") {
+        state.user = null;
+        state.profile = null;
+        state.orders = [];
+        state.adminOrders = [];
+        state.adminProfiles = [];
+        updateHeaderAuthUI();
+        if (document.getElementById("account-page-container")) {
+          renderAccountPage();
+          initIcons();
+        }
+        if (document.getElementById("admin-dashboard-root")) {
+          renderAdminDashboard();
+          initIcons();
+        }
+        if (document.getElementById("jeyclub-member-box")) {
+          renderJeyClubPage();
+          initIcons();
+        }
+        if (state.detailProductId) {
+          renderProductReviewBox(state.detailProductId);
+          initIcons();
+        }
+      }
+    });
+
     try {
       const { data } = await sb.auth.getSession();
       state.authChecking = false;
       if (data && data.session && data.session.user) {
         await handleSignedInUser(data.session.user);
-      } else {
+      } else if (!cachedBootUser) {
         updateHeaderAuthUI();
         if (document.getElementById("account-page-container")) {
           renderAccountPage();
@@ -1786,52 +1852,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     await storeBootPromise;
-
-    sb.auth.onAuthStateChange(async (event, session) => {
-      if (event === "PASSWORD_RECOVERY") {
-        if (session && session.user) {
-          await handleSignedInUser(session.user);
-        }
-        if (document.getElementById("account-page-container")) {
-          state.accountTab = "security";
-          renderAccountPage();
-          initIcons();
-          showToast("Ingresa tu nueva contraseña para actualizarla.");
-        } else {
-          goToAccount("security");
-        }
-        return;
-      }
-
-      if (session && session.user) {
-        if (!state.user || state.user.id !== session.user.id) {
-          await handleSignedInUser(session.user);
-        }
-      } else {
-        state.user = null;
-        state.profile = null;
-        state.orders = [];
-        state.adminOrders = [];
-        state.adminProfiles = [];
-        updateHeaderAuthUI();
-        if (document.getElementById("account-page-container")) {
-          renderAccountPage();
-          initIcons();
-        }
-        if (document.getElementById("admin-dashboard-root")) {
-          renderAdminDashboard();
-          initIcons();
-        }
-        if (document.getElementById("jeyclub-member-box")) {
-          renderJeyClubPage();
-          initIcons();
-        }
-        if (state.detailProductId) {
-          renderProductReviewBox(state.detailProductId);
-          initIcons();
-        }
-      }
-    });
   }
 
   async function handleSignedInUser(user) {
