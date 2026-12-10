@@ -1,4 +1,4 @@
-// Catálogo de Productos Oficial - Jeydixon Perú Store (Zapatos, Ropa & Perfumes)
+// Catálogo de Productos Oficial - Jeydixon Perú Store (Zapatos, Ropa, Perfumes & Cremas)
 const PRODUCTS = [
   // ==========================================
   // 1. ZAPATOS / CALZADO
@@ -426,6 +426,73 @@ const PRODUCTS = [
       "Notas de fondo": "Musgo de roble y maderas blancas",
       "Duración estimada": "6 a 8 horas en piel"
     }
+  },
+  // ==========================================
+  // 4. CREMAS & SKINCARE
+  // ==========================================
+  {
+    id: "cream-001",
+    sku: "JX-SKN-HYD-01",
+    stock: 22,
+    name: "Jeydixon Hydra Barrier Cream",
+    brand: "Jeydixon Skin Lab",
+    category: "Cremas",
+    categorySlug: "cremas",
+    subCategory: "Hidratante Facial Avanzada",
+    gender: "Unisex",
+    subtitle: "Complejo de Ceramidas, Ácido Hialurónico 4D y Niacinamida 5%",
+    badge: "Nuevo",
+    badgeColor: "bg-black text-white",
+    price: 189.90,
+    originalPrice: 229.00,
+    rating: 4.9,
+    reviewsCount: 94,
+    sizes: ["Estándar"],
+    colors: [
+      { name: "Fórmula Original", hex: "#f5f0e8" }
+    ],
+    image: "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?auto=format&fit=crop&w=800&q=80",
+    hoverImage: "https://images.unsplash.com/photo-1556228720-195a672e8a03?auto=format&fit=crop&w=800&q=80",
+    description: "Crema hidratante reparadora de textura sedosa y rápida absorción sin efecto graso. Restaura la barrera cutánea tras la exposición urbana y mantiene la hidratación profunda hasta por 48 horas.",
+    highlights: ["Triple complejo de ceramidas bio-idénticas", "Textura ligera libre de aceites pesados", "Dermatológicamente probada para todo tipo de piel", "Envase minimalista airless de alta conservación"],
+    specs: {
+      "Tipo de piel": "Todo tipo de piel (incluye piel sensible)",
+      "Activos clave": "Ceramidas NP/AP, Ácido Hialurónico, Niacinamida",
+      "Textura": "Emulsión ligera de acabado mate natural",
+      "Uso recomendado": "Día y noche sobre rostro limpio"
+    }
+  },
+  {
+    id: "cream-002",
+    sku: "JX-SKN-BDY-02",
+    stock: 18,
+    name: "Jeydixon Velvet Shea Body Butter",
+    brand: "Jeydixon Skin Lab",
+    category: "Cremas",
+    categorySlug: "cremas",
+    subCategory: "Nutrición Corporal Intensiva",
+    gender: "Unisex",
+    subtitle: "Manteca de Karité Pura, Escualano Vegetal y Vitamina E",
+    badge: "Cuidado Premium",
+    badgeColor: "bg-[#c5a059] text-black",
+    price: 149.90,
+    originalPrice: null,
+    rating: 4.8,
+    reviewsCount: 68,
+    sizes: ["Estándar"],
+    colors: [
+      { name: "Karité & Sándalo", hex: "#e7d8c5" }
+    ],
+    image: "https://images.unsplash.com/photo-1571781926291-c477ebfd024b?auto=format&fit=crop&w=800&q=80",
+    hoverImage: "https://images.unsplash.com/photo-1608248597279-f99d160bfcbc?auto=format&fit=crop&w=800&q=80",
+    description: "Crema corporal nutritiva formulada con manteca de karité refinada y escualano vegetal. Suaviza zonas secas al instante dejando un sutil aroma limpio a maderas blancas y algodón.",
+    highlights: ["Nutrición profunda sin sensación pegajosa", "Escualano vegetal y vitamina E antioxidante", "Aroma limpio y sofisticado de larga permanencia", "Libre de parabenos y siliconas oclusivas"],
+    specs: {
+      "Aplicación": "Cuerpo completo, manos y zonas secas",
+      "Activos clave": "Karité orgánico, Escualano, Pantenol B5",
+      "Absorción": "Rápida, acabado satinado",
+      "Origen fórmula": "Laboratorio Jeydixon Skin Lab"
+    }
   }
 ];
 
@@ -486,6 +553,13 @@ const QUICK_CATEGORIES = [
     slug: "zapatos",
     count: "El Ícono Blanco",
     image: "https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?auto=format&fit=crop&w=300&q=80"
+  },
+  {
+    id: "cat-9",
+    name: "Cremas & Skincare",
+    slug: "cremas",
+    count: "Facial & Corporal",
+    image: "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?auto=format&fit=crop&w=300&q=80"
   }
 ];
 

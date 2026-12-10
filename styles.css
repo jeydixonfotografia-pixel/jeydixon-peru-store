@@ -177,3 +177,11 @@ h1, h2, h3, h4, h5, h6, .font-heading {
   background-position: right 0.75rem center;
   background-size: 1em;
 }
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.animate-fadeIn {
+  animation: fadeIn 0.2s ease-out;
+}

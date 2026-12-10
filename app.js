@@ -106,8 +106,102 @@ document.addEventListener("DOMContentLoaded", () => {
     storePromotionsReady: true,
     showProductForm: false,
     editingProductId: null,
+    productDraft: null,
+    productImageBusySlot: null,
     nextRoute: null
   };
+
+  const STORE_CATEGORY_CONFIG = {
+    zapatos: {
+      label: "Zapatos",
+      slug: "zapatos",
+      icon: "footprints",
+      pillLabel: "Zapatos",
+      supportsSizes: true,
+      sizeTitle: "Tallas Disponibles",
+      sizeHelper: "Selecciona las tallas US/PE activas o agrega una personalizada.",
+      defaultSizes: ["US 7.5 (39)", "US 8 (40)", "US 8.5 (41)", "US 9 (42)", "US 9.5 (42.5)", "US 10 (43)"],
+      sizePresets: ["US 6 (37.5)", "US 7 (38.5)", "US 7.5 (39)", "US 8 (40)", "US 8.5 (41)", "US 9 (42)", "US 9.5 (42.5)", "US 10 (43)", "US 10.5 (43.5)", "US 11 (44)"],
+      subCategories: ["Zapatillas Lifestyle", "Running & Training", "Básquetbol Retro", "Edición Limitada"],
+      defaultSubCategory: "Zapatillas Lifestyle",
+      namePlaceholder: "Ej. Air Jordan 4 Retro 'Onyx & Gold'",
+      subtitlePlaceholder: "Ej. Zapatilla urbana de cuero premium",
+      skuPrefix: "JX-ZAP",
+      badgeOptions: ["Nuevo", "Lanzamiento", "Exclusivo", "Bestseller"]
+    },
+    ropa: {
+      label: "Ropa",
+      slug: "ropa",
+      icon: "shirt",
+      pillLabel: "Ropa",
+      supportsSizes: true,
+      sizeTitle: "Tallas de Prenda",
+      sizeHelper: "Marca las tallas disponibles para esta prenda.",
+      defaultSizes: ["S", "M", "L", "XL"],
+      sizePresets: ["XS", "S", "M", "L", "XL", "XXL"],
+      subCategories: ["Poleras & Hoodies", "Casacas & Cortavientos", "Joggers & Cargo", "Camisetas Essential"],
+      defaultSubCategory: "Poleras & Hoodies",
+      namePlaceholder: "Ej. Jeydixon Tech Fleece Hoodie Pro",
+      subtitlePlaceholder: "Ej. Tejido térmico ligero de tres capas",
+      skuPrefix: "JX-ROP",
+      badgeOptions: ["Nuevo", "Tech Fleece", "Exclusivo", "Top Ventas"]
+    },
+    perfumes: {
+      label: "Perfumes",
+      slug: "perfumes",
+      icon: "sparkles",
+      pillLabel: "Perfumes",
+      supportsSizes: true,
+      sizeTitle: "Volumen / Presentación (ml)",
+      sizeHelper: "Elige los tamaños de frasco disponibles en tienda.",
+      defaultSizes: ["50 ml", "100 ml"],
+      sizePresets: ["30 ml", "50 ml", "75 ml", "100 ml", "150 ml", "200 ml"],
+      subCategories: ["Eau de Parfum", "Extrait de Parfum", "Cítricos & Fresh", "Amaderados & Oud"],
+      defaultSubCategory: "Eau de Parfum",
+      namePlaceholder: "Ej. Jeydixon Noir Oud Extrait de Parfum",
+      subtitlePlaceholder: "Ej. Acorde amaderado de oud, ámbar gris y cedro",
+      skuPrefix: "JX-PRF",
+      badgeOptions: ["Nuevo", "Edición Lab", "Nicho", "Alta Fijación"]
+    },
+    cremas: {
+      label: "Cremas",
+      slug: "cremas",
+      icon: "droplets",
+      pillLabel: "Cremas",
+      supportsSizes: false,
+      sizeTitle: "",
+      sizeHelper: "",
+      defaultSizes: ["Estándar"],
+      sizePresets: [],
+      subCategories: ["Hidratante Facial", "Crema Corporal", "Anti-Edad & Sérum", "Limpiador Facial", "Protector Solar"],
+      defaultSubCategory: "Hidratante Facial",
+      namePlaceholder: "Ej. Jeydixon Hydra Barrier Cream",
+      subtitlePlaceholder: "Ej. Complejo de ceramidas, ácido hialurónico y niacinamida",
+      skuPrefix: "JX-CRM",
+      badgeOptions: ["Nuevo", "Skin Lab", "Dermatológico", "Cuidado Diario"]
+    }
+  };
+
+  function getCategorySlug(val) {
+    const raw = String(val || "").trim().toLowerCase();
+    if (raw === "ropa") return "ropa";
+    if (raw === "perfumes" || raw === "perfume") return "perfumes";
+    if (raw === "cremas" || raw === "crema") return "cremas";
+    return "zapatos";
+  }
+
+  function getCategoryConfig(val) {
+    return STORE_CATEGORY_CONFIG[getCategorySlug(val)] || STORE_CATEGORY_CONFIG.zapatos;
+  }
+
+  function isProductSizeless(itemOrProd) {
+    if (!itemOrProd) return false;
+    const slug = getCategorySlug(itemOrProd.categorySlug || itemOrProd.category);
+    if (slug === "cremas") return true;
+    const sizeVal = typeof itemOrProd.size === "string" ? itemOrProd.size.trim() : "";
+    if (sizeVal && ["Estándar", "Sin talla", "Única"].includes(sizeVal) && slug === "cremas") return true;
+    return false;
+  }
 
   function escapeHTML(val) {
     return String(val ?? "")
@@ -294,9 +388,12 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
       const prev = map.get(r.id);
-      const parsedSizes = Array.isArray(r.sizes) && r.sizes.length > 0 ? r.sizes : (prev ? prev.sizes : ["Única"]);
+      const categorySlug = r.category_slug || r.categorySlug || getCategorySlug(r.category);
+      const isCremas = categorySlug === "cremas";
+      const parsedSizes = isCremas
+        ? ["Estándar"]
+        : (Array.isArray(r.sizes) && r.sizes.length > 0 ? r.sizes : (prev ? prev.sizes : ["Única"]));
       const parsedColors = Array.isArray(r.colors) && r.colors.length > 0 ? r.colors : (prev ? prev.colors : [{ name: "Estándar", hex: "#111111" }]);
-      const categorySlug = r.category_slug || r.categorySlug || (r.category === "Ropa" ? "ropa" : r.category === "Perfumes" ? "perfumes" : "zapatos");
       const merged = {
         ...(prev || {
           rating: 5.0,
@@ -340,10 +437,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const countZapEl = document.getElementById("count-zapatos");
     const countRopaEl = document.getElementById("count-ropa");
     const countPerfEl = document.getElementById("count-perfumes");
+    const countCremEl = document.getElementById("count-cremas");
     if (countAllEl) countAllEl.textContent = `(${PRODUCTS.length})`;
     if (countZapEl) countZapEl.textContent = `(${PRODUCTS.filter(p => p.categorySlug === "zapatos").length})`;
     if (countRopaEl) countRopaEl.textContent = `(${PRODUCTS.filter(p => p.categorySlug === "ropa").length})`;
     if (countPerfEl) countPerfEl.textContent = `(${PRODUCTS.filter(p => p.categorySlug === "perfumes").length})`;
+    if (countCremEl) countCremEl.textContent = `(${PRODUCTS.filter(p => p.categorySlug === "cremas").length})`;
 
     if (document.getElementById("products-grid")) renderProducts();
     if (document.getElementById("product-detail-container") && state.detailProductId) initProductDetailPage();
@@ -567,7 +666,7 @@ document.addEventListener("DOMContentLoaded", () => {
     initCampaignNavigation();
 
     const catParam = initialUrlParams.get("cat");
-    if (catParam && ["all", "zapatos", "ropa", "perfumes"].includes(catParam)) {
+    if (catParam && ["all", "zapatos", "ropa", "perfumes", "cremas"].includes(catParam)) {
       setCategoryFilter(catParam);
     } else {
       renderProducts();
@@ -734,16 +833,19 @@ document.addEventListener("DOMContentLoaded", () => {
     const shoesCount = PRODUCTS.filter(p => p.categorySlug === "zapatos").length;
     const clothingCount = PRODUCTS.filter(p => p.categorySlug === "ropa").length;
     const perfumesCount = PRODUCTS.filter(p => p.categorySlug === "perfumes").length;
+    const cremasCount = PRODUCTS.filter(p => p.categorySlug === "cremas").length;
 
     const countAllEl = document.getElementById("count-all");
     const countZapatosEl = document.getElementById("count-zapatos");
     const countRopaEl = document.getElementById("count-ropa");
     const countPerfumesEl = document.getElementById("count-perfumes");
+    const countCremasEl = document.getElementById("count-cremas");
 
     if (countAllEl) countAllEl.textContent = `(${totalCount})`;
     if (countZapatosEl) countZapatosEl.textContent = `(${shoesCount})`;
     if (countRopaEl) countRopaEl.textContent = `(${clothingCount})`;
     if (countPerfumesEl) countPerfumesEl.textContent = `(${perfumesCount})`;
+    if (countCremasEl) countCremasEl.textContent = `(${cremasCount})`;
   }
 
   function setCategoryFilter(categorySlug) {
@@ -771,9 +873,12 @@ document.addEventListener("DOMContentLoaded", () => {
       } else if (categorySlug === "perfumes") {
         headingEl.textContent = "PERFUMES & FRAGANCIAS";
         subtitleEl.textContent = "Esencias de alta concentración, notas amaderadas, cítricas y acuáticas";
+      } else if (categorySlug === "cremas") {
+        headingEl.textContent = "CREMAS & SKINCARE";
+        subtitleEl.textContent = "Fórmulas dermatológicas, hidratación facial y nutrición corporal diaria";
       } else {
         headingEl.textContent = "LO NUEVO & DESTACADOS";
-        subtitleEl.textContent = "Colección integral: Calzado, prendas técnicas y fragancias exclusivas";
+        subtitleEl.textContent = "Colección integral: Calzado, prendas técnicas, fragancias y skincare";
       }
     }
 
@@ -877,9 +982,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 `).join("")}
               </div>
 
-              <div class="text-[11px] text-neutral-600 font-semibold bg-neutral-100 px-2 py-0.5 rounded">
-                ${selectedSize}
-              </div>
+              ${isProductSizeless(prod)
+                ? `<span class="text-[10px] text-neutral-500 font-semibold uppercase tracking-wider">Sin talla</span>`
+                : `<div class="text-[11px] text-neutral-600 font-semibold bg-neutral-100 px-2 py-0.5 rounded">${selectedSize}</div>`
+              }
             </div>
           </div>
         </div>
@@ -1096,34 +1202,36 @@ document.addEventListener("DOMContentLoaded", () => {
             </div>
           </div>
 
-          <div class="mt-6">
-            <div class="flex items-center justify-between mb-2.5">
-              <span class="text-xs font-extrabold uppercase tracking-wider text-neutral-900">
-                ${prod.categorySlug === "perfumes" ? "Presentación / Volumen:" : "Selecciona tu Talla:"}
-                <strong id="pd-selected-size-label" class="text-black ml-1">${activeSize}</strong>
-              </span>
-              <button type="button" onclick="toggleDetailSizeGuide()" class="text-xs text-neutral-600 underline hover:text-black font-semibold flex items-center gap-1">
-                <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
-                Guía de medidas
-              </button>
-            </div>
-
-            <div class="grid grid-cols-3 sm:grid-cols-4 gap-2">
-              ${prod.sizes.map((size, idx) => `
-                <button 
-                  type="button"
-                  onclick="selectDetailSize('${prod.id}', ${idx}, this)" 
-                  class="pd-size-btn border py-3 px-2 text-xs font-bold rounded-xl transition-all ${size === activeSize ? 'border-black bg-black text-white shadow-sm' : 'border-neutral-300 text-neutral-800 hover:border-black bg-white'}"
-                >
-                  ${size}
+          ${!isProductSizeless(prod) ? `
+            <div class="mt-6">
+              <div class="flex items-center justify-between mb-2.5">
+                <span class="text-xs font-extrabold uppercase tracking-wider text-neutral-900">
+                  ${prod.categorySlug === "perfumes" ? "Presentación / Volumen:" : "Selecciona tu Talla:"}
+                  <strong id="pd-selected-size-label" class="text-black ml-1">${activeSize}</strong>
+                </span>
+                <button type="button" onclick="toggleDetailSizeGuide()" class="text-xs text-neutral-600 underline hover:text-black font-semibold flex items-center gap-1">
+                  <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
+                  Guía de medidas
                 </button>
-              `).join("")}
-            </div>
+              </div>
 
-            <div id="pd-size-guide" class="hidden mt-3 p-3.5 bg-neutral-100 rounded-xl border border-neutral-200">
-              ${getSizeGuideHTML(prod.categorySlug)}
+              <div class="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                ${prod.sizes.map((size, idx) => `
+                  <button 
+                    type="button"
+                    onclick="selectDetailSize('${prod.id}', ${idx}, this)" 
+                    class="pd-size-btn border py-3 px-2 text-xs font-bold rounded-xl transition-all ${size === activeSize ? 'border-black bg-black text-white shadow-sm' : 'border-neutral-300 text-neutral-800 hover:border-black bg-white'}"
+                  >
+                    ${size}
+                  </button>
+                `).join("")}
+              </div>
+
+              <div id="pd-size-guide" class="hidden mt-3 p-3.5 bg-neutral-100 rounded-xl border border-neutral-200">
+                ${getSizeGuideHTML(prod.categorySlug)}
+              </div>
             </div>
-          </div>
+          ` : ""}
 
           <div class="mt-6">
             <span class="text-xs font-extrabold uppercase tracking-wider text-neutral-900 block mb-2.5">
@@ -1467,6 +1575,7 @@ document.addEventListener("DOMContentLoaded", () => {
         name: product.name,
         brand: product.brand,
         category: product.category,
+        categorySlug: product.categorySlug,
         price: product.price,
         image: product.image,
         size: chosenSize,
@@ -1610,7 +1719,10 @@ document.addEventListener("DOMContentLoaded", () => {
             <span class="text-[10px] uppercase tracking-wider text-neutral-500 font-bold">${item.brand} · ${item.category}</span>
             <h4 class="font-heading font-black text-sm text-neutral-900 truncate cursor-pointer hover:underline" onclick="goToProduct('${item.id}')">${item.name}</h4>
             <div class="flex items-center gap-2 text-xs text-neutral-500 mt-1 flex-wrap">
-              <span class="bg-neutral-100 px-2 py-0.5 rounded font-medium text-neutral-800">Talla: ${item.size}</span>
+              ${!isProductSizeless(item)
+                ? `<span class="bg-neutral-100 px-2 py-0.5 rounded font-medium text-neutral-800">${getCategorySlug(item.category) === "perfumes" ? "Presentación" : "Talla"}: ${item.size}</span>`
+                : `<span class="bg-neutral-100 px-2 py-0.5 rounded font-medium text-neutral-600">Skincare</span>`
+              }
               ${item.color ? `<span class="truncate text-[11px] text-neutral-500">Color: ${item.color}</span>` : ""}
             </div>
             
@@ -2844,9 +2956,151 @@ document.addEventListener("DOMContentLoaded", () => {
       : "¡Pedido confirmado como Aprobado!");
   };
 
-  window.openAdminProductForm = function(productId = null) {
+  function buildDraftFromProduct(productOrNull, presetCategory = null) {
+    const existing = productOrNull || null;
+    const rawCat = existing?.category || presetCategory || (
+      state.adminCatalogFilter === "ropa" ? "Ropa"
+      : state.adminCatalogFilter === "perfumes" ? "Perfumes"
+      : state.adminCatalogFilter === "cremas" ? "Cremas"
+      : "Zapatos"
+    );
+    const cfg = getCategoryConfig(rawCat);
+    const isCremas = cfg.slug === "cremas";
+    return {
+      id: existing?.id || null,
+      category: cfg.label,
+      categorySlug: cfg.slug,
+      name: existing?.name || "",
+      sku: existing?.sku || "",
+      brand: existing?.brand || (isCremas ? "Jeydixon Skin Lab" : cfg.slug === "perfumes" ? "Jeydixon Fragrances Lab" : "Jeydixon"),
+      subCategory: existing?.subCategory || cfg.defaultSubCategory,
+      subtitle: existing?.subtitle || "",
+      badge: existing ? (existing.badge || "") : "Nuevo",
+      price: existing ? String(Number(existing.price).toFixed(2)) : "",
+      originalPrice: existing?.originalPrice ? String(Number(existing.originalPrice).toFixed(2)) : "",
+      stock: existing ? String(existing.stock ?? 0) : "15",
+      sizes: isCremas
+        ? ["Estándar"]
+        : (Array.isArray(existing?.sizes) && existing.sizes.length > 0 ? [...existing.sizes] : [...cfg.defaultSizes]),
+      image: existing?.image || "",
+      hoverImage: existing?.hoverImage && existing.hoverImage !== existing.image ? existing.hoverImage : "",
+      description: existing?.description || ""
+    };
+  }
+
+  function refreshAdminModalOnly() {
+    const modalRoot = document.getElementById("admin-product-modal-root");
+    if (modalRoot) {
+      modalRoot.innerHTML = state.showProductForm ? renderAdminProductStudioHTML() : "";
+      initIcons();
+    } else {
+      renderAdminDashboard();
+      initIcons();
+    }
+  }
+
+  function updateAdminPreviewDOM() {
+    const d = state.productDraft;
+    if (!d) return;
+    const cfg = getCategoryConfig(d.category);
+    const priceNum = parseFloat(d.price) || 0;
+    const origNum = parseFloat(d.originalPrice) || 0;
+    const discountPct = origNum > priceNum && priceNum > 0
+      ? Math.round(((origNum - priceNum) / origNum) * 100)
+      : 0;
+
+    const elName = document.getElementById("adm-prev-name");
+    const elBrandSub = document.getElementById("adm-prev-subcat");
+    const elSubtitle = document.getElementById("adm-prev-subtitle");
+    const elPrice = document.getElementById("adm-prev-price");
+    const elOrig = document.getElementById("adm-prev-orig");
+    const elDisc = document.getElementById("adm-prev-discount");
+    const elUsd = document.getElementById("adm-prev-usd");
+    const elBadge = document.getElementById("adm-prev-badge");
+
+    if (elName) elName.textContent = d.name.trim() || "Nombre del producto";
+    if (elBrandSub) elBrandSub.textContent = `${(d.brand || "Jeydixon").trim()} · ${(d.subCategory || cfg.defaultSubCategory).trim()}`;
+    if (elSubtitle) elSubtitle.textContent = d.subtitle.trim() || cfg.subtitlePlaceholder.replace(/^Ej\.\s*/i, "");
+    if (elPrice) elPrice.textContent = priceNum > 0 ? formatPrice(priceNum) : formatPrice(0);
+    if (elUsd) elUsd.textContent = priceNum > 0 ? `≈ ${formatPrice(priceNum, state.currency === "USD" ? "PEN" : "USD")}` : "";
+    if (elOrig) {
+      if (origNum > priceNum && priceNum > 0) {
+        elOrig.textContent = formatPrice(origNum);
+        elOrig.classList.remove("hidden");
+      } else {
+        elOrig.classList.add("hidden");
+      }
+    }
+    if (elDisc) {
+      if (discountPct > 0) {
+        elDisc.textContent = `-${discountPct}%`;
+        elDisc.classList.remove("hidden");
+      } else {
+        elDisc.classList.add("hidden");
+      }
+    }
+    if (elBadge) {
+      const b = (d.badge || "").trim();
+      if (b) {
+        elBadge.textContent = b;
+        elBadge.classList.remove("hidden");
+      } else {
+        elBadge.classList.add("hidden");
+      }
+    }
+  }
+
+  function compressProductImageFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type || !file.type.startsWith("image/")) {
+        reject(new Error("Selecciona una imagen válida (JPG, PNG o WebP)."));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("No se pudo leer la imagen seleccionada."));
+      reader.onload = ev => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Archivo de imagen dañado o incompatible."));
+        img.onload = () => {
+          const maxDim = 960;
+          let targetW = img.width || 800;
+          let targetH = img.height || 800;
+          if (targetW > maxDim || targetH > maxDim) {
+            if (targetW >= targetH) {
+              targetH = Math.round((targetH / targetW) * maxDim);
+              targetW = maxDim;
+            } else {
+              targetW = Math.round((targetW / targetH) * maxDim);
+              targetH = maxDim;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+
+          let outUrl = canvas.toDataURL("image/webp", 0.84);
+          if (!outUrl.startsWith("data:image/webp")) {
+            ctx.globalCompositeOperation = "destination-over";
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, targetW, targetH);
+            outUrl = canvas.toDataURL("image/jpeg", 0.84);
+          }
+          resolve(outUrl);
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  window.openAdminProductForm = function(productId = null, presetCategory = null) {
     if (!isCurrentUserAdmin()) return;
+    const existing = productId ? PRODUCTS.find(p => p.id === productId) : null;
     state.editingProductId = productId;
+    state.productDraft = buildDraftFromProduct(existing, presetCategory);
+    state.productImageBusySlot = null;
     state.showProductForm = true;
     state.adminTab = "catalog";
     renderAdminDashboard();
@@ -2856,38 +3110,191 @@ document.addEventListener("DOMContentLoaded", () => {
   window.closeAdminProductForm = function() {
     state.showProductForm = false;
     state.editingProductId = null;
+    state.productDraft = null;
+    state.productImageBusySlot = null;
     renderAdminDashboard();
     initIcons();
   };
 
+  window.setAdminDraftCategory = function(categoryLabel) {
+    if (!state.productDraft) return;
+    const prevCfg = getCategoryConfig(state.productDraft.category);
+    const nextCfg = getCategoryConfig(categoryLabel);
+    state.productDraft.category = nextCfg.label;
+    state.productDraft.categorySlug = nextCfg.slug;
+
+    if (nextCfg.slug === "cremas") {
+      state.productDraft.sizes = ["Estándar"];
+    } else if (prevCfg.slug === "cremas" || prevCfg.slug !== nextCfg.slug) {
+      state.productDraft.sizes = [...nextCfg.defaultSizes];
+    }
+
+    if (!state.productDraft.subCategory || prevCfg.subCategories.includes(state.productDraft.subCategory) || state.productDraft.subCategory === prevCfg.defaultSubCategory) {
+      state.productDraft.subCategory = nextCfg.defaultSubCategory;
+    }
+
+    if (!state.editingProductId && (!state.productDraft.brand || ["Jeydixon", "Jeydixon Skin Lab", "Jeydixon Fragrances Lab"].includes(state.productDraft.brand))) {
+      state.productDraft.brand = nextCfg.slug === "cremas"
+        ? "Jeydixon Skin Lab"
+        : nextCfg.slug === "perfumes"
+          ? "Jeydixon Fragrances Lab"
+          : "Jeydixon";
+    }
+
+    refreshAdminModalOnly();
+  };
+
+  window.syncAdminDraftField = function(field, value) {
+    if (!state.productDraft) return;
+    state.productDraft[field] = value;
+    updateAdminPreviewDOM();
+  };
+
+  window.generateAdminDraftSku = function() {
+    if (!state.productDraft) return;
+    const cfg = getCategoryConfig(state.productDraft.category);
+    const nameWords = (state.productDraft.name || "NEW").replace(/[^a-zA-Z0-9\s]/g, "").trim().split(/\s+/).filter(Boolean);
+    const slugTag = (nameWords[0] || "PRO").slice(0, 4).toUpperCase();
+    const rand = Math.floor(100 + Math.random() * 900);
+    state.productDraft.sku = `${cfg.skuPrefix}-${slugTag}-${rand}`;
+    const skuInput = document.getElementById("adm-prod-sku");
+    if (skuInput) skuInput.value = state.productDraft.sku;
+  };
+
+  window.selectAdminDraftSubCategory = function(subCat) {
+    if (!state.productDraft) return;
+    state.productDraft.subCategory = subCat;
+    refreshAdminModalOnly();
+  };
+
+  window.selectAdminDraftBadge = function(badgeText) {
+    if (!state.productDraft) return;
+    state.productDraft.badge = badgeText;
+    refreshAdminModalOnly();
+  };
+
+  window.toggleAdminDraftSize = function(sizeLabel) {
+    if (!state.productDraft || state.productDraft.categorySlug === "cremas") return;
+    const current = Array.isArray(state.productDraft.sizes) ? [...state.productDraft.sizes] : [];
+    const idx = current.indexOf(sizeLabel);
+    if (idx >= 0) {
+      if (current.length === 1) {
+        showToast("Deja al menos una opción seleccionada.");
+        return;
+      }
+      current.splice(idx, 1);
+    } else {
+      current.push(sizeLabel);
+    }
+    state.productDraft.sizes = current;
+    refreshAdminModalOnly();
+  };
+
+  window.addAdminDraftCustomSize = function() {
+    if (!state.productDraft || state.productDraft.categorySlug === "cremas") return;
+    const input = document.getElementById("adm-custom-size-input");
+    const val = (input?.value || "").trim();
+    if (!val) return;
+    const current = Array.isArray(state.productDraft.sizes) ? [...state.productDraft.sizes] : [];
+    if (!current.includes(val)) current.push(val);
+    state.productDraft.sizes = current;
+    refreshAdminModalOnly();
+  };
+
+  window.triggerProductImagePicker = function(slot) {
+    const input = document.getElementById(slot === "hoverImage" ? "adm-img-file-hover" : "adm-img-file-primary");
+    if (input) input.click();
+  };
+
+  window.handleProductImageFileChange = async function(inputEl, slot) {
+    const file = inputEl && inputEl.files && inputEl.files[0];
+    if (!file || !state.productDraft) return;
+    state.productImageBusySlot = slot;
+    refreshAdminModalOnly();
+    try {
+      const dataUrl = await compressProductImageFile(file);
+      state.productDraft[slot] = dataUrl;
+      showToast(slot === "image" ? "Imagen principal cargada." : "Imagen secundaria cargada.");
+    } catch (err) {
+      showToast(err.message || "No se pudo procesar la imagen.");
+    } finally {
+      state.productImageBusySlot = null;
+      refreshAdminModalOnly();
+    }
+  };
+
+  window.handleProductImageDrop = async function(event, slot) {
+    event.preventDefault();
+    const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+    if (!file || !state.productDraft) return;
+    state.productImageBusySlot = slot;
+    refreshAdminModalOnly();
+    try {
+      const dataUrl = await compressProductImageFile(file);
+      state.productDraft[slot] = dataUrl;
+      showToast(slot === "image" ? "Imagen principal cargada." : "Imagen secundaria cargada.");
+    } catch (err) {
+      showToast(err.message || "No se pudo procesar la imagen.");
+    } finally {
+      state.productImageBusySlot = null;
+      refreshAdminModalOnly();
+    }
+  };
+
+  window.removeProductDraftImage = function(slot) {
+    if (!state.productDraft) return;
+    state.productDraft[slot] = "";
+    refreshAdminModalOnly();
+  };
+
+  window.swapProductDraftImages = function() {
+    if (!state.productDraft || !state.productDraft.image || !state.productDraft.hoverImage) return;
+    const tmp = state.productDraft.image;
+    state.productDraft.image = state.productDraft.hoverImage;
+    state.productDraft.hoverImage = tmp;
+    refreshAdminModalOnly();
+  };
+
   window.submitAdminProductForm = async function(e) {
     e.preventDefault();
-    if (!isCurrentUserAdmin()) return;
+    if (!isCurrentUserAdmin() || !state.productDraft) return;
 
     const existing = state.editingProductId ? PRODUCTS.find(p => p.id === state.editingProductId) : null;
-    const category = document.getElementById("adm-prod-category")?.value || "Zapatos";
-    const categorySlug = category === "Ropa" ? "ropa" : category === "Perfumes" ? "perfumes" : "zapatos";
+    const draft = state.productDraft;
+    const cfg = getCategoryConfig(draft.category);
+    const category = cfg.label;
+    const categorySlug = cfg.slug;
     const id = existing
       ? existing.id
       : `custom-${categorySlug}-${Date.now().toString(36)}`;
-    const name = document.getElementById("adm-prod-name")?.value.trim() || "Producto Nuevo";
-    const sku = (document.getElementById("adm-prod-sku")?.value.trim() || `JX-${id.toUpperCase()}`).toUpperCase();
-    const brand = document.getElementById("adm-prod-brand")?.value.trim() || "Jeydixon";
-    const subCategory = document.getElementById("adm-prod-subcategory")?.value.trim() || "Colección Oficial";
-    const price = parseFloat(document.getElementById("adm-prod-price")?.value || "0");
-    const origRaw = document.getElementById("adm-prod-orig-price")?.value.trim();
+    const name = (document.getElementById("adm-prod-name")?.value ?? draft.name).trim();
+    const skuRaw = (document.getElementById("adm-prod-sku")?.value ?? draft.sku).trim();
+    const sku = (skuRaw || `JX-${id.toUpperCase()}`).toUpperCase();
+    const brand = (document.getElementById("adm-prod-brand")?.value ?? draft.brand).trim() || "Jeydixon";
+    const subCategory = (document.getElementById("adm-prod-subcategory")?.value ?? draft.subCategory).trim() || cfg.defaultSubCategory;
+    const price = parseFloat(document.getElementById("adm-prod-price")?.value ?? draft.price);
+    const origRaw = (document.getElementById("adm-prod-orig-price")?.value ?? draft.originalPrice ?? "").trim();
     const originalPrice = origRaw ? parseFloat(origRaw) : null;
-    const stock = Math.max(0, parseInt(document.getElementById("adm-prod-stock")?.value || "0", 10) || 0);
-    const badge = document.getElementById("adm-prod-badge")?.value.trim() || "Nuevo";
-    const image = document.getElementById("adm-prod-image")?.value.trim() || "";
-    const hoverImage = document.getElementById("adm-prod-hover-image")?.value.trim() || image;
-    const sizesStr = document.getElementById("adm-prod-sizes")?.value.trim() || "Única";
-    const sizes = sizesStr.split(",").map(s => s.trim()).filter(Boolean);
-    const subtitle = document.getElementById("adm-prod-subtitle")?.value.trim() || "Edición Oficial Jeydixon Perú";
-    const description = document.getElementById("adm-prod-desc")?.value.trim() || subtitle;
+    const stock = Math.max(0, parseInt(document.getElementById("adm-prod-stock")?.value ?? draft.stock ?? "0", 10) || 0);
+    const badge = (document.getElementById("adm-prod-badge")?.value ?? draft.badge ?? "").trim();
+    const image = (draft.image || "").trim();
+    const hoverImage = (draft.hoverImage || image).trim();
+    const sizes = categorySlug === "cremas"
+      ? ["Estándar"]
+      : (Array.isArray(draft.sizes) && draft.sizes.length > 0 ? draft.sizes : [...cfg.defaultSizes]);
+    const subtitle = (document.getElementById("adm-prod-subtitle")?.value ?? draft.subtitle).trim() || `${category} · ${subCategory}`;
+    const description = (document.getElementById("adm-prod-desc")?.value ?? draft.description).trim() || subtitle;
 
-    if (!Number.isFinite(price) || price <= 0 || !image) {
-      showToast("Completa un precio válido y la URL de imagen principal.");
+    if (!name) {
+      showToast("Escribe el nombre del producto.");
+      return;
+    }
+    if (!Number.isFinite(price) || price <= 0) {
+      showToast("Ingresa un precio de venta válido mayor a 0.");
+      return;
+    }
+    if (!image) {
+      showToast("Sube al menos la imagen principal usando el botón +.");
       return;
     }
 
@@ -2906,7 +3313,7 @@ document.addEventListener("DOMContentLoaded", () => {
       price,
       original_price: originalPrice && originalPrice > price ? originalPrice : null,
       stock,
-      sizes: sizes.length > 0 ? sizes : ["Única"],
+      sizes,
       colors: existing?.colors || [{ name: "Estándar", hex: "#111111" }],
       image,
       hover_image: hoverImage,
@@ -2920,7 +3327,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const lIdx = localRows.findIndex(r => r.id === id);
     if (lIdx >= 0) localRows[lIdx] = row;
     else localRows.push(row);
-    localStorage.setItem("jeydixon_custom_catalog", JSON.stringify(localRows));
+    try {
+      localStorage.setItem("jeydixon_custom_catalog", JSON.stringify(localRows));
+    } catch (storageErr) {
+      console.warn("Límite localStorage alcanzado al guardar copia local:", storageErr);
+    }
 
     if (sb && state.storeProductsReady) {
       const { error } = await sb.from("store_products").upsert(row, { onConflict: "id" });
@@ -2933,9 +3344,11 @@ document.addEventListener("DOMContentLoaded", () => {
     await loadStoreCatalog();
     state.showProductForm = false;
     state.editingProductId = null;
+    state.productDraft = null;
+    state.productImageBusySlot = null;
     renderAdminDashboard();
     initIcons();
-    showToast(existing ? `Producto "${name}" actualizado.` : `Producto "${name}" agregado al catálogo.`);
+    showToast(existing ? `Producto "${name}" actualizado.` : `Producto "${name}" publicado en ${category}.`);
   };
 
   window.deleteAdminProduct = async function(productId) {
@@ -3413,6 +3826,352 @@ document.addEventListener("DOMContentLoaded", () => {
     initIcons();
   };
 
+  function renderImageUploadSlot(slot, label, requiredMark, imageUrl) {
+    const isBusy = state.productImageBusySlot === slot;
+    const inputId = slot === "hoverImage" ? "adm-img-file-hover" : "adm-img-file-primary";
+    const hasImg = Boolean(imageUrl && imageUrl.trim());
+    return `
+      <div class="flex flex-col">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-700">${label} ${requiredMark ? `<span class="text-red-500">*</span>` : `<span class="text-neutral-400 font-medium normal-case">(Opcional)</span>`}</span>
+          ${hasImg ? `<span class="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Lista</span>` : ""}
+        </div>
+        <input id="${inputId}" type="file" accept="image/*" class="hidden" onchange="handleProductImageFileChange(this, '${slot}')" />
+        <div
+          onclick="${isBusy ? "" : `triggerProductImagePicker('${slot}')`}"
+          ondragover="event.preventDefault()"
+          ondrop="handleProductImageDrop(event, '${slot}')"
+          class="group relative h-44 sm:h-48 w-full rounded-2xl overflow-hidden transition-all cursor-pointer select-none ${hasImg
+            ? "border border-neutral-200 bg-neutral-100 hover:border-black"
+            : "border-2 border-dashed border-neutral-300 bg-neutral-50/70 hover:bg-neutral-100 hover:border-black"}"
+        >
+          ${hasImg ? `
+            <img src="${escapeHTML(imageUrl)}" alt="${escapeHTML(label)}" class="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]" />
+            <div class="absolute inset-x-2.5 bottom-2.5 flex items-center justify-between gap-1.5 z-10">
+              <button
+                type="button"
+                onclick="event.stopPropagation(); triggerProductImagePicker('${slot}')"
+                class="flex-1 inline-flex items-center justify-center gap-1.5 bg-white/95 hover:bg-white text-black text-[11px] font-bold py-1.5 px-2.5 rounded-xl shadow-md backdrop-blur-sm transition"
+              >
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>Cambiar</span>
+              </button>
+              <button
+                type="button"
+                onclick="event.stopPropagation(); removeProductDraftImage('${slot}')"
+                class="inline-flex items-center justify-center bg-black/80 hover:bg-red-600 text-white p-1.5 rounded-xl shadow-md transition"
+                title="Quitar imagen"
+                aria-label="Quitar imagen"
+              >
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          ` : `
+            <div class="h-full w-full flex flex-col items-center justify-center p-4 text-center">
+              <div class="w-12 h-12 rounded-2xl bg-white border border-neutral-200 shadow-xs flex items-center justify-center mb-2.5 group-hover:bg-black group-hover:text-white group-hover:border-black transition-colors">
+                <i data-lucide="${isBusy ? "loader-2" : "plus"}" class="w-5 h-5 ${isBusy ? "animate-spin" : ""}"></i>
+              </div>
+              <span class="text-xs font-bold text-neutral-900">${isBusy ? "Optimizando foto..." : "Agregar imagen"}</span>
+              <span class="text-[10px] text-neutral-500 mt-0.5 leading-tight">Desde celular, tablet o PC</span>
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderAdminProductStudioHTML() {
+    const d = state.productDraft;
+    if (!d) return "";
+    const cfg = getCategoryConfig(d.category);
+    const isEditing = Boolean(state.editingProductId);
+    const priceNum = parseFloat(d.price) || 0;
+    const origNum = parseFloat(d.originalPrice) || 0;
+    const discountPct = origNum > priceNum && priceNum > 0
+      ? Math.round(((origNum - priceNum) / origNum) * 100)
+      : 0;
+    const activeSizes = Array.isArray(d.sizes) ? d.sizes : [];
+    const customSizes = activeSizes.filter(s => !cfg.sizePresets.includes(s));
+    const allChipSizes = [...cfg.sizePresets, ...customSizes];
+
+    return `
+      <div class="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fadeIn" onclick="if(event.target === this) closeAdminProductForm()">
+        <form onsubmit="submitAdminProductForm(event)" class="bg-white w-full max-w-5xl rounded-t-3xl sm:rounded-3xl shadow-2xl border border-neutral-200 overflow-hidden flex flex-col max-h-[94vh]">
+          <!-- Cabecera Minimalista + Selector de Categoría -->
+          <div class="px-5 sm:px-7 py-4 border-b border-neutral-200 bg-white flex flex-col gap-3.5 flex-shrink-0">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <span class="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-400 block">
+                  ${isEditing ? "Edición de Catálogo" : "Nuevo Lanzamiento"}
+                </span>
+                <h3 class="font-heading font-black text-lg sm:text-xl text-neutral-900 leading-tight mt-0.5">
+                  ${isEditing ? `Editar: ${escapeHTML(d.name || "Producto")}` : `Publicar en ${cfg.label}`}
+                </h3>
+              </div>
+              <button type="button" onclick="closeAdminProductForm()" class="w-9 h-9 rounded-full border border-neutral-200 hover:border-black hover:bg-neutral-100 flex items-center justify-center text-neutral-700 transition" aria-label="Cerrar editor">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <!-- Pestañas de Categoría (Apartados independientes) -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1 rounded-2xl bg-neutral-100 border border-neutral-200/80">
+              ${Object.values(STORE_CATEGORY_CONFIG).map(cat => {
+                const isSel = cat.slug === cfg.slug;
+                return `
+                  <button
+                    type="button"
+                    onclick="setAdminDraftCategory('${cat.label}')"
+                    class="flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all ${isSel
+                      ? "bg-[#111111] text-white shadow-sm"
+                      : "text-neutral-600 hover:text-black hover:bg-white/70"}"
+                  >
+                    <i data-lucide="${cat.icon}" class="w-3.5 h-3.5"></i>
+                    <span>${cat.label}</span>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          </div>
+
+          <!-- Cuerpo Principal Scrollable -->
+          <div class="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12">
+            <!-- Columna Izquierda: Formulario Estructurado -->
+            <div class="lg:col-span-7 p-5 sm:p-7 space-y-6">
+              
+              <!-- Bloque 1: Multimedia desde dispositivo (+) -->
+              <section class="space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <h4 class="text-xs font-black uppercase tracking-wider text-neutral-900">1. Imágenes del Producto</h4>
+                    <p class="text-[11px] text-neutral-500">Toca el botón <strong>+</strong> para elegir desde tu galería, cámara o computadora.</p>
+                  </div>
+                  ${d.image && d.hoverImage ? `
+                    <button type="button" onclick="swapProductDraftImages()" class="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-700 hover:text-black border border-neutral-200 rounded-lg px-2.5 py-1 hover:bg-neutral-50 transition">
+                      <i data-lucide="arrow-left-right" class="w-3 h-3"></i>
+                      <span>Intercambiar</span>
+                    </button>
+                  ` : ""}
+                </div>
+                <div class="grid grid-cols-2 gap-3.5">
+                  ${renderImageUploadSlot("image", "Imagen Principal", true, d.image)}
+                  ${renderImageUploadSlot("hoverImage", "Imagen Secundaria", false, d.hoverImage)}
+                </div>
+              </section>
+
+              <!-- Bloque 2: Información General -->
+              <section class="pt-5 border-t border-neutral-100 space-y-3.5">
+                <h4 class="text-xs font-black uppercase tracking-wider text-neutral-900">2. Identidad &amp; Clasificación</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div class="sm:col-span-2">
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Nombre del producto *</label>
+                    <input id="adm-prod-name" type="text" required value="${escapeHTML(d.name)}" oninput="syncAdminDraftField('name', this.value)" placeholder="${escapeHTML(cfg.namePlaceholder)}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs sm:text-sm font-bold text-neutral-900 bg-white focus:outline-none focus:border-black transition" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Marca</label>
+                    <input id="adm-prod-brand" type="text" value="${escapeHTML(d.brand)}" oninput="syncAdminDraftField('brand', this.value)" placeholder="Jeydixon" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-semibold bg-white focus:outline-none focus:border-black transition" />
+                  </div>
+                  <div>
+                    <div class="flex items-center justify-between mb-1">
+                      <label class="text-[11px] font-bold uppercase tracking-wider text-neutral-600">SKU</label>
+                      <button type="button" onclick="generateAdminDraftSku()" class="text-[10px] font-bold text-neutral-500 hover:text-black underline">Generar SKU</button>
+                    </div>
+                    <input id="adm-prod-sku" type="text" required value="${escapeHTML(d.sku)}" oninput="syncAdminDraftField('sku', this.value)" placeholder="${cfg.skuPrefix}-001" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-mono font-bold uppercase bg-white focus:outline-none focus:border-black transition" />
+                  </div>
+                </div>
+
+                <!-- Subcategoría / Línea por categoría -->
+                <div>
+                  <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1.5">Tipo / Línea en ${cfg.label}</label>
+                  <div class="flex flex-wrap gap-1.5 mb-2">
+                    ${cfg.subCategories.map(sc => `
+                      <button type="button" onclick="selectAdminDraftSubCategory('${escapeHTML(sc)}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${d.subCategory === sc ? "bg-black text-white border-black" : "bg-white text-neutral-700 border-neutral-200 hover:border-neutral-400"}">
+                        ${escapeHTML(sc)}
+                      </button>
+                    `).join("")}
+                  </div>
+                  <input id="adm-prod-subcategory" type="text" value="${escapeHTML(d.subCategory)}" oninput="syncAdminDraftField('subCategory', this.value)" placeholder="${escapeHTML(cfg.defaultSubCategory)}" class="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                </div>
+
+                <!-- Etiqueta / Badge -->
+                <div>
+                  <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1.5">Etiqueta destacada</label>
+                  <div class="flex flex-wrap gap-1.5 mb-2">
+                    ${cfg.badgeOptions.map(bg => `
+                      <button type="button" onclick="selectAdminDraftBadge('${escapeHTML(bg)}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${d.badge === bg ? "bg-black text-white border-black" : "bg-white text-neutral-700 border-neutral-200 hover:border-neutral-400"}">
+                        ${escapeHTML(bg)}
+                      </button>
+                    `).join("")}
+                    <button type="button" onclick="selectAdminDraftBadge('')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${!d.badge ? "bg-black text-white border-black" : "bg-white text-neutral-500 border-neutral-200 hover:border-neutral-400"}">
+                      Sin etiqueta
+                    </button>
+                  </div>
+                  <input id="adm-prod-badge" type="text" value="${escapeHTML(d.badge)}" oninput="syncAdminDraftField('badge', this.value)" placeholder="Ej. Nuevo (opcional)" class="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                </div>
+              </section>
+
+              <!-- Bloque 3: Precio e Inventario -->
+              <section class="pt-5 border-t border-neutral-100 space-y-3.5">
+                <h4 class="text-xs font-black uppercase tracking-wider text-neutral-900">3. Precio e Inventario</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <div>
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Precio Venta (S/) *</label>
+                    <input id="adm-prod-price" type="number" step="0.01" min="1" required value="${escapeHTML(d.price)}" oninput="syncAdminDraftField('price', this.value)" placeholder="189.90" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-black bg-white focus:outline-none focus:border-black" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Precio Anterior S/</label>
+                    <input id="adm-prod-orig-price" type="number" step="0.01" min="0" value="${escapeHTML(d.originalPrice)}" oninput="syncAdminDraftField('originalPrice', this.value)" placeholder="Opcional" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Stock disponible *</label>
+                    <input id="adm-prod-stock" type="number" min="0" required value="${escapeHTML(d.stock)}" oninput="syncAdminDraftField('stock', this.value)" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-black" />
+                  </div>
+                </div>
+              </section>
+
+              <!-- Bloque 4: Apartado Específico de la Categoría -->
+              <section class="pt-5 border-t border-neutral-100 space-y-3">
+                ${cfg.supportsSizes ? `
+                  <div>
+                    <h4 class="text-xs font-black uppercase tracking-wider text-neutral-900">4. ${cfg.sizeTitle}</h4>
+                    <p class="text-[11px] text-neutral-500">${cfg.sizeHelper}</p>
+                  </div>
+                  <div class="flex flex-wrap gap-2">
+                    ${allChipSizes.map(sz => {
+                      const active = activeSizes.includes(sz);
+                      return `
+                        <button
+                          type="button"
+                          onclick="toggleAdminDraftSize('${escapeHTML(sz)}')"
+                          class="px-3 py-1.5 rounded-xl text-xs font-bold border transition ${active
+                            ? "bg-black text-white border-black shadow-xs"
+                            : "bg-white text-neutral-700 border-neutral-300 hover:border-black"}"
+                        >
+                          ${escapeHTML(sz)}
+                        </button>
+                      `;
+                    }).join("")}
+                  </div>
+                  <div class="flex items-center gap-2 pt-1">
+                    <input id="adm-custom-size-input" type="text" placeholder="${cfg.slug === "perfumes" ? "Ej. 200 ml" : cfg.slug === "ropa" ? "Ej. XXXL" : "Ej. US 12 (45)"}" onkeydown="if(event.key==='Enter'){event.preventDefault(); addAdminDraftCustomSize();}" class="flex-1 px-3 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                    <button type="button" onclick="addAdminDraftCustomSize()" class="px-3.5 py-2 rounded-xl border border-neutral-300 hover:border-black text-xs font-bold text-neutral-800 bg-neutral-50 hover:bg-white transition">+ Agregar</button>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Subtítulo corto (opcional)</label>
+                    <input id="adm-prod-subtitle" type="text" value="${escapeHTML(d.subtitle)}" oninput="syncAdminDraftField('subtitle', this.value)" placeholder="${escapeHTML(cfg.subtitlePlaceholder)}" class="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                  </div>
+                ` : `
+                  <div class="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-neutral-50 border border-neutral-200">
+                    <div class="flex items-center gap-2.5">
+                      <div class="w-8 h-8 rounded-xl bg-black text-white flex items-center justify-center flex-shrink-0">
+                        <i data-lucide="droplets" class="w-4 h-4"></i>
+                      </div>
+                      <div>
+                        <span class="text-xs font-black text-neutral-900 block">Apartado Cremas · Sin Tallas</span>
+                        <span class="text-[11px] text-neutral-500">Esta categoría se vende de forma directa sin selector de tallas.</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Activos / Beneficio clave (Subtítulo)</label>
+                    <input id="adm-prod-subtitle" type="text" value="${escapeHTML(d.subtitle)}" oninput="syncAdminDraftField('subtitle', this.value)" placeholder="${escapeHTML(cfg.subtitlePlaceholder)}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                  </div>
+                `}
+              </section>
+
+              <!-- Bloque 5: Descripción -->
+              <section class="pt-5 border-t border-neutral-100 space-y-2">
+                <label class="block text-xs font-black uppercase tracking-wider text-neutral-900">5. Descripción</label>
+                <textarea id="adm-prod-desc" rows="3" oninput="syncAdminDraftField('description', this.value)" placeholder="Describe materiales, sensaciones o modo de uso de forma clara y elegante..." class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black leading-relaxed">${escapeHTML(d.description)}</textarea>
+              </section>
+
+            </div>
+
+            <!-- Columna Derecha: Vista Previa en Vivo Minimalista -->
+            <div class="lg:col-span-5 hidden lg:flex flex-col bg-neutral-50/90 border-l border-neutral-200 p-7">
+              <div class="sticky top-6 space-y-4">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-400">Vista Previa en Tienda</span>
+                  <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-neutral-200 text-neutral-700">${cfg.label}</span>
+                </div>
+
+                <div class="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm max-w-xs mx-auto w-full">
+                  <div class="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-100 flex items-center justify-center">
+                    ${d.image
+                      ? `<img src="${escapeHTML(d.image)}" alt="Vista previa" class="w-full h-full object-cover object-center" />`
+                      : `<div class="flex flex-col items-center text-neutral-400"><i data-lucide="image" class="w-8 h-8 mb-1.5"></i><span class="text-[11px] font-medium">Sin imagen aún</span></div>`
+                    }
+                    <span id="adm-prev-badge" class="${d.badge ? "" : "hidden"} absolute top-2.5 left-2.5 bg-black text-white text-[10px] font-black px-2.5 py-0.5 rounded uppercase tracking-wider">
+                      ${escapeHTML(d.badge || "")}
+                    </span>
+                  </div>
+
+                  <div class="mt-3.5">
+                    <span id="adm-prev-subcat" class="text-[10px] font-extrabold uppercase tracking-wider text-neutral-500 block truncate">
+                      ${escapeHTML(d.brand || "Jeydixon")} · ${escapeHTML(d.subCategory || cfg.defaultSubCategory)}
+                    </span>
+                    <h4 id="adm-prev-name" class="font-heading font-black text-sm text-neutral-900 mt-0.5 line-clamp-1">
+                      ${escapeHTML(d.name || "Nombre del producto")}
+                    </h4>
+                    <p id="adm-prev-subtitle" class="text-[11px] text-neutral-500 line-clamp-1 mt-0.5">
+                      ${escapeHTML(d.subtitle || cfg.subtitlePlaceholder.replace(/^Ej\.\s*/i, ""))}
+                    </p>
+
+                    <div class="mt-2.5 pt-2 border-t border-neutral-100 flex items-center justify-between">
+                      <span class="text-[10px] text-neutral-400 font-medium">${cfg.supportsSizes ? `${activeSizes.length} ${cfg.slug === "perfumes" ? "presentaciones" : "tallas"}` : "Sin talla · Venta directa"}</span>
+                      ${cfg.supportsSizes && activeSizes[0]
+                        ? `<span class="text-[10px] font-bold bg-neutral-100 text-neutral-700 px-2 py-0.5 rounded">${escapeHTML(activeSizes[0])}</span>`
+                        : ""
+                      }
+                    </div>
+
+                    <div class="mt-3 pt-2.5 border-t border-neutral-100 flex items-baseline justify-between gap-2">
+                      <div class="flex items-baseline gap-1.5 flex-wrap">
+                        <span id="adm-prev-price" class="font-heading font-black text-base text-neutral-900">
+                          ${priceNum > 0 ? formatPrice(priceNum) : formatPrice(0)}
+                        </span>
+                        <span id="adm-prev-orig" class="text-xs text-neutral-400 line-through ${origNum > priceNum && priceNum > 0 ? "" : "hidden"}">
+                          ${origNum > priceNum ? formatPrice(origNum) : ""}
+                        </span>
+                        <span id="adm-prev-discount" class="text-[10px] font-black text-green-700 bg-green-50 px-1.5 py-0.5 rounded ${discountPct > 0 ? "" : "hidden"}">
+                          -${discountPct}%
+                        </span>
+                      </div>
+                      <span id="adm-prev-usd" class="text-[10px] text-neutral-400 font-semibold">
+                        ${priceNum > 0 ? `≈ ${formatPrice(priceNum, state.currency === "USD" ? "PEN" : "USD")}` : ""}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                ${d.hoverImage ? `
+                  <div class="max-w-xs mx-auto w-full flex items-center gap-2.5 bg-white border border-neutral-200 rounded-xl p-2">
+                    <img src="${escapeHTML(d.hoverImage)}" alt="Hover preview" class="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
+                    <span class="text-[11px] text-neutral-600 font-medium">Imagen alternativa activa al pasar el cursor</span>
+                  </div>
+                ` : ""}
+              </div>
+            </div>
+          </div>
+
+          <!-- Footer Sticky de Acción -->
+          <div class="px-5 sm:px-7 py-3.5 bg-white border-t border-neutral-200 flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
+            <span class="text-[11px] text-neutral-500 hidden sm:inline">
+              Categoría activa: <strong class="text-black">${cfg.label}</strong>${cfg.supportsSizes ? ` · ${activeSizes.length} opciones` : " · Sin tallas"}
+            </span>
+            <div class="flex items-center gap-2.5 ml-auto w-full sm:w-auto justify-end">
+              <button type="button" onclick="closeAdminProductForm()" class="px-4 py-2.5 rounded-full border border-neutral-300 text-xs font-bold text-neutral-700 hover:border-black hover:text-black transition">
+                Cancelar
+              </button>
+              <button type="submit" class="btn-jeydixon-black py-2.5 px-6 text-xs uppercase tracking-wider font-black">
+                ${isEditing ? "Guardar Cambios" : `Publicar en ${cfg.label}`}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    `;
+  }
+
   function renderAdminDashboard() {
     const root = document.getElementById("admin-dashboard-root");
     if (!root) return;
@@ -3674,9 +4433,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const filteredCatalog = PRODUCTS.filter(p => {
       if (state.adminCatalogFilter === "low_stock" && (p.stock || 0) > 10) return false;
-      if (["zapatos", "ropa", "perfumes"].includes(state.adminCatalogFilter) && p.categorySlug !== state.adminCatalogFilter) return false;
+      if (["zapatos", "ropa", "perfumes", "cremas"].includes(state.adminCatalogFilter) && p.categorySlug !== state.adminCatalogFilter) return false;
       if (!state.adminCatalogQuery) return true;
-      const hay = `${p.name} ${p.sku || ""} ${p.brand} ${p.category}`.toLowerCase();
+      const hay = `${p.name} ${p.sku || ""} ${p.brand} ${p.category} ${p.subCategory || ""}`.toLowerCase();
       return hay.includes(state.adminCatalogQuery);
     });
 
@@ -4402,106 +5161,61 @@ document.addEventListener("DOMContentLoaded", () => {
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 class="jeydixon-heavy text-2xl text-neutral-900">GESTOR DE PRODUCTOS (${filteredCatalog.length})</h2>
-                  <p class="text-xs text-neutral-500">Agrega nuevos productos o edita SKU, precios, cantidades en stock e imágenes.</p>
+                  <p class="text-xs text-neutral-500">Administra cada categoría por separado, sube imágenes directo desde tu dispositivo y gestiona inventario.</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                   <input id="adm-cat-search" type="search" value="${escapeHTML(state.adminCatalogQuery)}" oninput="setAdminCatalogQuery(this.value)" placeholder="Buscar producto o SKU..." class="px-3.5 py-2 rounded-xl border border-neutral-300 text-xs focus:outline-none focus:border-black" />
                   <button type="button" onclick="openAdminProductForm(null)" class="btn-jeydixon-black py-2.5 px-5 text-xs uppercase tracking-wider font-black">
-                    + Agregar Nuevo Producto
+                    + Nuevo Producto
                   </button>
                 </div>
               </div>
 
-              <div class="flex flex-wrap gap-1.5">
+              <!-- Pestañas de Categoría en Catálogo -->
+              <div class="flex flex-wrap gap-2">
                 ${[
                   { id: "all", label: `Todos (${PRODUCTS.length})` },
-                  { id: "zapatos", label: "Zapatos" },
-                  { id: "ropa", label: "Ropa" },
-                  { id: "perfumes", label: "Perfumes" },
+                  { id: "zapatos", label: `Zapatos (${PRODUCTS.filter(p => p.categorySlug === "zapatos").length})` },
+                  { id: "ropa", label: `Ropa (${PRODUCTS.filter(p => p.categorySlug === "ropa").length})` },
+                  { id: "perfumes", label: `Perfumes (${PRODUCTS.filter(p => p.categorySlug === "perfumes").length})` },
+                  { id: "cremas", label: `Cremas (${PRODUCTS.filter(p => p.categorySlug === "cremas").length})` },
                   { id: "low_stock", label: `Stock Bajo (${lowStockCount})` }
                 ].map(cf => `
-                  <button type="button" onclick="setAdminCatalogFilter('${cf.id}')" class="px-3 py-1.5 rounded-full text-[11px] font-bold transition ${state.adminCatalogFilter === cf.id ? "bg-black text-white" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"}">
+                  <button type="button" onclick="setAdminCatalogFilter('${cf.id}')" class="px-3.5 py-1.5 rounded-full text-[11px] font-bold transition ${state.adminCatalogFilter === cf.id ? "bg-black text-white shadow-xs" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"}">
                     ${cf.label}
                   </button>
                 `).join("")}
               </div>
 
-              ${state.showProductForm ? `
-                <form onsubmit="submitAdminProductForm(event)" class="p-5 sm:p-6 rounded-2xl bg-neutral-50 border border-neutral-300 space-y-4">
-                  <div class="flex items-center justify-between border-b border-neutral-200 pb-3">
-                    <h3 class="font-heading font-black text-base text-neutral-900">
-                      ${editingProd ? `Editar: ${escapeHTML(editingProd.name)}` : "Nuevo Producto del Catálogo"}
-                    </h3>
-                    <button type="button" onclick="closeAdminProductForm()" class="text-xs font-bold text-neutral-500 hover:text-black underline">Cancelar</button>
-                  </div>
-                  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    <div>
-                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Nombre del producto</label>
-                      <input id="adm-prod-name" type="text" required value="${escapeHTML(editingProd?.name || "")}" placeholder="Ej. Jeydixon Dunk Panda 2026" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-black" />
+              ${["zapatos", "ropa", "perfumes", "cremas"].includes(state.adminCatalogFilter) ? (() => {
+                const activeCfg = getCategoryConfig(state.adminCatalogFilter);
+                return `
+                  <div class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-neutral-50 border border-neutral-200">
+                    <div class="flex items-center gap-3">
+                      <div class="w-9 h-9 rounded-xl bg-black text-white flex items-center justify-center flex-shrink-0">
+                        <i data-lucide="${activeCfg.icon}" class="w-4 h-4"></i>
+                      </div>
+                      <div>
+                        <span class="text-xs font-black uppercase tracking-wider text-neutral-900 block">Apartado ${activeCfg.label}</span>
+                        <span class="text-[11px] text-neutral-500">
+                          ${activeCfg.supportsSizes ? activeCfg.sizeHelper : "Productos de cuidado personal sin selector de tallas."}
+                        </span>
+                      </div>
                     </div>
-                    <div>
-                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">SKU</label>
-                      <input id="adm-prod-sku" type="text" required value="${escapeHTML(editingProd?.sku || "")}" placeholder="JX-DUNK-2026" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-mono font-bold uppercase bg-white focus:outline-none focus:border-black" />
-                    </div>
-                    <div>
-                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Categoría</label>
-                      <select id="adm-prod-category" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-black">
-                        ${["Zapatos", "Ropa", "Perfumes"].map(cat => `<option value="${cat}" ${editingProd?.category === cat ? "selected" : ""}>${cat}</option>`).join("")}
-                      </select>
-                    </div>
-                    <div>
-                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Marca</label>
-                      <input id="adm-prod-brand" type="text" value="${escapeHTML(editingProd?.brand || "Jeydixon")}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
-                    </div>
-                    <div>
-                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Precio Venta (S/ PEN)</label>
-                      <input id="adm-prod-price" type="number" step="0.01" min="1" required value="${editingProd ? Number(editingProd.price).toFixed(2) : ""}" placeholder="599.90" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-black" />
-                    </div>
-                    <div>
-                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Precio Original S/ (opcional)</label>
-                      <input id="adm-prod-orig-price" type="number" step="0.01" min="0" value="${editingProd?.originalPrice ? Number(editingProd.originalPrice).toFixed(2) : ""}" placeholder="699.90" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
-                    </div>
-                    <div>
-                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Stock / Cantidad disponible</label>
-                      <input id="adm-prod-stock" type="number" min="0" required value="${editingProd?.stock ?? 15}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-black" />
-                    </div>
-                    <div>
-                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Tallas (separadas por coma)</label>
-                      <input id="adm-prod-sizes" type="text" value="${escapeHTML((editingProd?.sizes || ["S", "M", "L"]).join(", "))}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
-                    </div>
-                    <div>
-                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Etiqueta / Badge</label>
-                      <input id="adm-prod-badge" type="text" value="${escapeHTML(editingProd?.badge || "Nuevo")}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
-                    </div>
-                    <div class="sm:col-span-2">
-                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">URL de Imagen Principal</label>
-                      <input id="adm-prod-image" type="url" required value="${escapeHTML(editingProd?.image || "")}" placeholder="https://..." class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
-                    </div>
-                    <div>
-                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">URL Imagen Secundaria (opcional)</label>
-                      <input id="adm-prod-hover-image" type="url" value="${escapeHTML(editingProd?.hoverImage || "")}" placeholder="https://..." class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
-                    </div>
-                    <input id="adm-prod-subcategory" type="hidden" value="${escapeHTML(editingProd?.subCategory || "Colección Oficial")}" />
-                    <input id="adm-prod-subtitle" type="hidden" value="${escapeHTML(editingProd?.subtitle || "Edición Oficial Jeydixon Perú")}" />
-                    <div class="sm:col-span-2 lg:col-span-3">
-                      <label class="block text-[11px] font-bold uppercase text-neutral-700 mb-1">Descripción</label>
-                      <textarea id="adm-prod-desc" rows="2" class="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black">${escapeHTML(editingProd?.description || "")}</textarea>
-                    </div>
-                  </div>
-                  <div class="flex items-center gap-3">
-                    <button type="submit" class="btn-jeydixon-black py-2.5 px-6 text-xs uppercase tracking-wider font-black">
-                      ${editingProd ? "Guardar Cambios del Producto" : "Publicar Producto en Tienda"}
+                    <button type="button" onclick="openAdminProductForm(null, '${activeCfg.label}')" class="px-4 py-2 rounded-full bg-white border border-neutral-300 hover:border-black text-xs font-bold text-neutral-900 transition">
+                      + Agregar en ${activeCfg.label}
                     </button>
                   </div>
-                </form>
-              ` : ""}
+                `;
+              })() : ""}
 
               <div class="overflow-x-auto rounded-2xl border border-neutral-200">
-                <table class="w-full text-left border-collapse min-w-[740px] text-xs">
+                <table class="w-full text-left border-collapse min-w-[760px] text-xs">
                   <thead>
                     <tr class="bg-[#111111] text-white uppercase tracking-wider text-[11px]">
-                      <th class="py-3.5 px-4">Producto & SKU</th>
+                      <th class="py-3.5 px-4">Producto &amp; SKU</th>
                       <th class="py-3.5 px-4">Categoría</th>
+                      <th class="py-3.5 px-4">Detalle / Tallas</th>
                       <th class="py-3.5 px-4">Precio PEN</th>
                       <th class="py-3.5 px-4">Precio USD</th>
                       <th class="py-3.5 px-4">Stock</th>
@@ -4509,7 +5223,14 @@ document.addEventListener("DOMContentLoaded", () => {
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-neutral-200">
-                    ${filteredCatalog.map(p => `
+                    ${filteredCatalog.length === 0 ? `
+                      <tr><td colspan="7" class="py-10 text-center text-neutral-500">No hay productos en este apartado todavía.</td></tr>
+                    ` : filteredCatalog.map(p => {
+                      const sizeless = isProductSizeless(p);
+                      const sizeSummary = sizeless
+                        ? `<span class="text-[10px] font-semibold bg-neutral-100 text-neutral-600 px-2 py-0.5 rounded-full">Sin talla</span>`
+                        : `<span class="text-[11px] text-neutral-600">${escapeHTML((p.sizes || []).slice(0, 2).join(", "))}${(p.sizes || []).length > 2 ? ` +${p.sizes.length - 2}` : ""}</span>`;
+                      return `
                       <tr class="hover:bg-neutral-50">
                         <td class="py-3 px-4 flex items-center gap-3">
                           <img src="${escapeHTML(p.image)}" alt="${escapeHTML(p.name)}" class="w-10 h-10 rounded-lg object-cover bg-neutral-100 flex-shrink-0" />
@@ -4518,7 +5239,15 @@ document.addEventListener("DOMContentLoaded", () => {
                             <span class="text-[10px] font-mono text-neutral-500">SKU: ${escapeHTML(p.sku || p.id)}</span>
                           </div>
                         </td>
-                        <td class="py-3 px-4 text-neutral-600">${escapeHTML(p.category)}</td>
+                        <td class="py-3 px-4">
+                          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-neutral-100 text-neutral-800">${escapeHTML(p.category)}</span>
+                        </td>
+                        <td class="py-3 px-4">
+                          <div class="flex flex-col gap-0.5">
+                            <span class="text-[11px] font-semibold text-neutral-700">${escapeHTML(p.subCategory || "Colección Oficial")}</span>
+                            <div>${sizeSummary}</div>
+                          </div>
+                        </td>
                         <td class="py-3 px-4 font-bold text-neutral-900">${formatPrice(p.price, "PEN")}</td>
                         <td class="py-3 px-4 font-bold text-neutral-900">${formatPrice(p.price, "USD")} USD</td>
                         <td class="py-3 px-4 font-bold ${(p.stock || 0) <= 10 ? "text-red-600" : "text-green-700"}">${p.stock} u.</td>
@@ -4527,7 +5256,8 @@ document.addEventListener("DOMContentLoaded", () => {
                           <button type="button" onclick="deleteAdminProduct('${escapeHTML(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-700 text-[11px] font-bold hover:bg-red-100">Eliminar</button>
                         </td>
                       </tr>
-                    `).join("")}
+                    `;
+                    }).join("")}
                   </tbody>
                 </table>
               </div>
@@ -4579,6 +5309,7 @@ document.addEventListener("DOMContentLoaded", () => {
           </div>
         `}
       </div>
+      <div id="admin-product-modal-root">${state.showProductForm ? renderAdminProductStudioHTML() : ""}</div>
     `;
   }
 
@@ -5105,13 +5836,14 @@ document.addEventListener("DOMContentLoaded", () => {
                       ${(order.items || []).map(it => {
                         const baseProd = PRODUCTS.find(p => p.id === it.product_id);
                         const itemSku = it.sku || baseProd?.sku || "—";
+                        const hideItemSize = isProductSizeless(baseProd || { category: it.category, size: it.size });
                         return `
                         <div class="py-3 first:pt-0 last:pb-0 flex items-center gap-4">
                           <img src="${escapeHTML(it.image)}" alt="${escapeHTML(it.product_name)}" class="w-16 h-16 rounded-xl object-cover bg-neutral-100 cursor-pointer flex-shrink-0" onclick="goToProduct('${it.product_id}')" />
                           <div class="flex-1 min-w-0">
                             <span class="text-[10px] font-bold uppercase text-neutral-400">${escapeHTML(it.brand)} · SKU: ${escapeHTML(itemSku)}</span>
                             <h5 class="font-heading font-black text-sm text-neutral-900 truncate cursor-pointer hover:underline" onclick="goToProduct('${it.product_id}')">${escapeHTML(it.product_name)}</h5>
-                            <p class="text-xs text-neutral-500">Talla: ${escapeHTML(it.size)} · Color: ${escapeHTML(it.color)} · Cantidad: ${it.quantity}</p>
+                            <p class="text-xs text-neutral-500">${hideItemSize ? "" : `Talla: ${escapeHTML(it.size)} · `}Color: ${escapeHTML(it.color)} · Cantidad: ${it.quantity}</p>
                           </div>
                           <div class="text-right">
                             <span class="font-heading font-bold text-sm text-neutral-900">${formatPrice(Number(it.unit_price) * it.quantity)}</span>
@@ -5195,7 +5927,7 @@ document.addEventListener("DOMContentLoaded", () => {
                       <div class="flex-1 min-w-0">
                         <span class="text-[10px] font-bold uppercase text-neutral-500">${item.brand} · ${item.category}</span>
                         <h4 class="font-heading font-black text-sm text-neutral-900 truncate cursor-pointer hover:underline" onclick="goToProduct('${item.id}')">${item.name}</h4>
-                        <p class="text-xs text-neutral-500 mt-0.5">Talla: ${item.size} · ${item.color} · Cantidad: ${item.quantity}</p>
+                        <p class="text-xs text-neutral-500 mt-0.5">${isProductSizeless(item) ? "" : `Talla: ${escapeHTML(item.size)} · `}${escapeHTML(item.color)} · Cantidad: ${item.quantity}</p>
                       </div>
                       <div class="text-right">
                         <span class="font-heading font-black text-sm text-neutral-900 block">${formatPrice(item.price * item.quantity)}</span>
@@ -5930,7 +6662,10 @@ document.addEventListener("DOMContentLoaded", () => {
         const itemLines = state.cart.map((item, idx) => {
           const prod = PRODUCTS.find(p => p.id === item.id);
           const sku = item.sku || prod?.sku || item.id.toUpperCase();
-          return `${idx + 1}. *${item.name}*\n   • SKU: ${sku}\n   • Talla/Pres.: ${item.size} | Color: ${item.color || "Estándar"}\n   • Cantidad: ${item.quantity} x ${formatPrice(item.price)} = ${formatPrice(item.price * item.quantity)}`;
+          const detailLine = isProductSizeless(prod || item)
+            ? `Color/Edición: ${item.color || "Estándar"}`
+            : `Talla/Pres.: ${item.size} | Color: ${item.color || "Estándar"}`;
+          return `${idx + 1}. *${item.name}*\n   • SKU: ${sku}\n   • ${detailLine}\n   • Cantidad: ${item.quantity} x ${formatPrice(item.price)} = ${formatPrice(item.price * item.quantity)}`;
         }).join("\n");
 
         const waMessage = [
