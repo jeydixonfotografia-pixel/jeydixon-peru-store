@@ -4156,7 +4156,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         </p>
                         <p class="text-[11px] text-neutral-500">
                           ${new Date(ord.created_at).toLocaleString("es-PE")} ·
-                          ${!prof?.jeyclub_member
+                          ${!custProf?.jeyclub_member
                             ? (st === "Cancelado"
                                 ? `<strong class="text-red-700">Estado: Cancelado</strong> · <span>Sin afiliación JeyClub</span>`
                                 : `<span>Estado: <strong>${escapeHTML(st)}</strong> · Sin afiliación JeyClub</span>`)
@@ -4178,7 +4178,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         <div class="flex flex-wrap items-center justify-end gap-2">
                           ${st === "Pendiente" ? `
                             <button type="button" onclick="approveAdminOrder('${ord.id}')" class="btn-jeydixon-black py-2 px-4 text-xs font-black uppercase tracking-wider shadow-sm">
-                              ${prof?.jeyclub_member && ptsEarned > 0 ? `✓ Aceptar y Aprobar (+${ptsEarned} pts)` : "✓ Aceptar y Aprobar"}
+                              ${custProf?.jeyclub_member && ptsEarned > 0 ? `✓ Aceptar y Aprobar (+${ptsEarned} pts)` : "✓ Aceptar y Aprobar"}
                             </button>
                             <button type="button" onclick="updateAdminOrderStatus('${ord.id}', 'Cancelado')" class="px-3 py-2 rounded-full border border-red-300 text-red-700 hover:bg-red-50 text-xs font-bold">
                               Cancelar
