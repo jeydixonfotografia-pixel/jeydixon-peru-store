@@ -227,10 +227,13 @@ create table if not exists public.store_settings (
   key text primary key,
   usd_to_pen_rate numeric(8,4) not null default 3.4900 check (usd_to_pen_rate > 0),
   points_per_usd integer not null default 5 check (points_per_usd > 0),
+  currency_mode text not null default 'BOTH',
   updated_by uuid references auth.users(id),
   updated_by_email text not null default '',
   updated_at timestamptz not null default now()
 );
+
+alter table public.store_settings add column if not exists currency_mode text not null default 'BOTH';
 
 insert into public.store_settings (key, usd_to_pen_rate, points_per_usd)
 values ('default', 3.4900, 5)
@@ -354,15 +357,22 @@ create table if not exists public.store_products (
   badge_color text not null default 'bg-black text-white',
   price numeric(10,2) not null check (price >= 0),
   original_price numeric(10,2),
+  cost_price numeric(10,2),
   stock integer not null default 10 check (stock >= 0),
   sizes jsonb not null default '["Única"]'::jsonb,
   colors jsonb not null default '[{"name":"Negro","hex":"#111111"}]'::jsonb,
   image text not null default '',
   hover_image text not null default '',
+  images jsonb not null default '[]'::jsonb,
+  specs jsonb not null default '{}'::jsonb,
   description text not null default '',
   is_deleted boolean not null default false,
   updated_at timestamptz not null default now()
 );
+
+alter table public.store_products add column if not exists cost_price numeric(10,2);
+alter table public.store_products add column if not exists images jsonb not null default '[]'::jsonb;
+alter table public.store_products add column if not exists specs jsonb not null default '{}'::jsonb;
 
 alter table public.store_products enable row level security;
 

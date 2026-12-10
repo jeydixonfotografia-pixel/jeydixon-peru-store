@@ -56,7 +56,48 @@ document.addEventListener("DOMContentLoaded", () => {
     return null;
   }
 
+  function readSavedCurrencyMode() {
+    const mode = localStorage.getItem("jeydixon_currency_mode") || "BOTH";
+    return ["BOTH", "PEN_ONLY", "USD_ONLY"].includes(mode) ? mode : "BOTH";
+  }
+
+  function readSavedCustomBadges() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem("jeydixon_custom_badges") || "[]");
+      return Array.isArray(parsed) ? parsed.filter(b => b && b.label) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  const BADGE_STYLE_PRESETS = {
+    "Precio Hot": "bg-red-600 text-white",
+    "Precio Oferta": "bg-amber-400 text-black",
+    "Nuevo": "bg-black text-white",
+    "Exclusivo": "bg-[#c5a059] text-black",
+    "Más Vendido": "bg-emerald-600 text-white",
+    "Lanzamiento": "bg-black text-white",
+    "Bestseller": "bg-emerald-600 text-white",
+    "Edición Lab": "bg-amber-900 text-white",
+    "Skin Lab": "bg-emerald-700 text-white"
+  };
+
+  function resolveBadgeColorClass(badgeLabel, fallback = "bg-black text-white") {
+    const clean = String(badgeLabel || "").trim();
+    if (!clean) return fallback;
+    if (BADGE_STYLE_PRESETS[clean]) return BADGE_STYLE_PRESETS[clean];
+    const custom = (state?.customBadges || readSavedCustomBadges()).find(b => b.label.toLowerCase() === clean.toLowerCase());
+    if (custom?.colorClass) return custom.colorClass;
+    return fallback;
+  }
+
   const cachedBootUser = readCachedSupabaseUser();
+  const initialCurrencyMode = readSavedCurrencyMode();
+  const initialCurrency = initialCurrencyMode === "PEN_ONLY"
+    ? "PEN"
+    : initialCurrencyMode === "USD_ONLY"
+      ? "USD"
+      : (localStorage.getItem("jeydixon_currency") === "USD" ? "USD" : "PEN");
 
   const state = {
     cart: JSON.parse(localStorage.getItem("jeydixon_cart") || "[]"),
@@ -67,7 +108,9 @@ document.addEventListener("DOMContentLoaded", () => {
     authChecking: Boolean(sb) && !cachedBootUser,
     schemaReady: true,
     storeSettingsReady: true,
-    currency: localStorage.getItem("jeydixon_currency") === "USD" ? "USD" : "PEN",
+    currencyMode: initialCurrencyMode,
+    currency: initialCurrency,
+    customBadges: readSavedCustomBadges(),
     exchangeRate: readSavedExchangeRate(),
     pointsPerUsd: POINTS_PER_USD,
     rateUpdatedAt: null,
@@ -168,17 +211,17 @@ document.addEventListener("DOMContentLoaded", () => {
       slug: "cremas",
       icon: "droplets",
       pillLabel: "Cremas",
-      supportsSizes: false,
-      sizeTitle: "",
-      sizeHelper: "",
-      defaultSizes: ["Estándar"],
-      sizePresets: [],
+      supportsSizes: true,
+      sizeTitle: "Contenido / Presentación (ml)",
+      sizeHelper: "Selecciona o agrega de cuántos ml es esta crema (ej. 30 ml, 50 ml, 100 ml).",
+      defaultSizes: ["50 ml"],
+      sizePresets: ["15 ml", "30 ml", "50 ml", "75 ml", "100 ml", "150 ml", "200 ml", "250 ml"],
       subCategories: ["Hidratante Facial", "Crema Corporal", "Anti-Edad & Sérum", "Limpiador Facial", "Protector Solar"],
       defaultSubCategory: "Hidratante Facial",
       namePlaceholder: "Ej. Jeydixon Hydra Barrier Cream",
       subtitlePlaceholder: "Ej. Complejo de ceramidas, ácido hialurónico y niacinamida",
       skuPrefix: "JX-CRM",
-      badgeOptions: ["Nuevo", "Skin Lab", "Dermatológico", "Cuidado Diario"]
+      badgeOptions: ["Nuevo", "Precio Hot", "Precio Oferta", "Skin Lab", "Dermatológico"]
     }
   };
 
@@ -197,10 +240,13 @@ document.addEventListener("DOMContentLoaded", () => {
   function isProductSizeless(itemOrProd) {
     if (!itemOrProd) return false;
     const slug = getCategorySlug(itemOrProd.categorySlug || itemOrProd.category);
-    if (slug === "cremas") return true;
+    if (slug !== "cremas") return false;
+    if (Array.isArray(itemOrProd.sizes)) {
+      const clean = itemOrProd.sizes.filter(s => s && !["Estándar", "Sin talla"].includes(String(s).trim()));
+      return clean.length === 0;
+    }
     const sizeVal = typeof itemOrProd.size === "string" ? itemOrProd.size.trim() : "";
-    if (sizeVal && ["Estándar", "Sin talla", "Única"].includes(sizeVal) && slug === "cremas") return true;
-    return false;
+    return !sizeVal || ["Estándar", "Sin talla"].includes(sizeVal);
   }
 
   function escapeHTML(val) {
@@ -249,11 +295,25 @@ document.addEventListener("DOMContentLoaded", () => {
     return Math.max(1, Math.round(usdAmount * (state.pointsPerUsd || POINTS_PER_USD)));
   }
 
+  function applyCurrencyModeConstraint() {
+    if (state.currencyMode === "PEN_ONLY") {
+      state.currency = "PEN";
+    } else if (state.currencyMode === "USD_ONLY") {
+      state.currency = "USD";
+    }
+  }
+
   function updateCurrencyBindings() {
+    applyCurrencyModeConstraint();
     const rateStr = (state.exchangeRate || DEFAULT_EXCHANGE_RATE).toFixed(2);
+    const lockedPen = state.currencyMode === "PEN_ONLY";
+    const lockedUsd = state.currencyMode === "USD_ONLY";
+
     document.querySelectorAll(".currency-toggle-btn").forEach(btn => {
       const btnCurr = btn.getAttribute("data-currency-btn");
       const active = btnCurr === state.currency;
+      const hiddenByLock = (lockedPen && btnCurr === "USD") || (lockedUsd && btnCurr === "PEN");
+      btn.classList.toggle("hidden", hiddenByLock);
       btn.classList.toggle("bg-black", active);
       btn.classList.toggle("text-white", active);
       btn.classList.toggle("bg-white", !active);
@@ -324,6 +384,14 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   window.setCurrency = function(curr) {
+    if (state.currencyMode === "PEN_ONLY" && curr === "USD") {
+      showToast("La tienda opera únicamente en Soles Peruanos (S/ PEN).");
+      return;
+    }
+    if (state.currencyMode === "USD_ONLY" && curr === "PEN") {
+      showToast("La tienda opera únicamente en Dólares Americanos ($ USD).");
+      return;
+    }
     const normalized = curr === "USD" ? "USD" : "PEN";
     if (state.currency === normalized) return;
     state.currency = normalized;
@@ -333,6 +401,39 @@ document.addEventListener("DOMContentLoaded", () => {
       ? `Moneda cambiada a Dólares ($ USD · TC S/ ${state.exchangeRate.toFixed(2)})`
       : "Moneda cambiada a Soles Peruanos (S/ PEN)"
     );
+  };
+
+  window.setAdminCurrencyMode = async function(mode) {
+    if (!isCurrentUserAdmin()) return;
+    const valid = ["BOTH", "PEN_ONLY", "USD_ONLY"].includes(mode) ? mode : "BOTH";
+    state.currencyMode = valid;
+    localStorage.setItem("jeydixon_currency_mode", valid);
+    applyCurrencyModeConstraint();
+    if (valid !== "BOTH") {
+      localStorage.setItem("jeydixon_currency", state.currency);
+    }
+
+    let savedInCloud = false;
+    if (sb && state.storeSettingsReady) {
+      const { error } = await sb.from("store_settings").upsert({
+        key: "default",
+        usd_to_pen_rate: state.exchangeRate,
+        points_per_usd: state.pointsPerUsd || POINTS_PER_USD,
+        currency_mode: valid,
+        updated_by: state.user?.id || null,
+        updated_by_email: state.user?.email || "",
+        updated_at: new Date().toISOString()
+      }, { onConflict: "key" });
+      if (!error) savedInCloud = true;
+    }
+
+    refreshAllCurrencyViews();
+    const label = valid === "PEN_ONLY"
+      ? "Solo Soles (S/ PEN) en toda la web"
+      : valid === "USD_ONLY"
+        ? "Solo Dólares ($ USD) en toda la web"
+        : "Soles y Dólares (el cliente elige su moneda)";
+    showToast(savedInCloud ? `Moneda de trabajo actualizada en Supabase: ${label}` : `Moneda de trabajo aplicada: ${label}`);
   };
 
   async function loadStoreSettings() {
@@ -357,12 +458,19 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       state.storeSettingsReady = true;
-      if (data && Number(data.usd_to_pen_rate) > 0) {
-        state.exchangeRate = Number(data.usd_to_pen_rate);
-        state.pointsPerUsd = Number(data.points_per_usd) || POINTS_PER_USD;
-        state.rateUpdatedAt = data.updated_at || null;
-        state.rateUpdatedBy = data.updated_by_email || "";
-        localStorage.setItem("jeydixon_exchange_rate", String(state.exchangeRate));
+      if (data) {
+        if (Number(data.usd_to_pen_rate) > 0) {
+          state.exchangeRate = Number(data.usd_to_pen_rate);
+          state.pointsPerUsd = Number(data.points_per_usd) || POINTS_PER_USD;
+          state.rateUpdatedAt = data.updated_at || null;
+          state.rateUpdatedBy = data.updated_by_email || "";
+          localStorage.setItem("jeydixon_exchange_rate", String(state.exchangeRate));
+        }
+        if (data.currency_mode && ["BOTH", "PEN_ONLY", "USD_ONLY"].includes(data.currency_mode)) {
+          state.currencyMode = data.currency_mode;
+          localStorage.setItem("jeydixon_currency_mode", data.currency_mode);
+          applyCurrencyModeConstraint();
+        }
         refreshAllCurrencyViews();
       }
     } catch (e) {
@@ -389,11 +497,24 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       const prev = map.get(r.id);
       const categorySlug = r.category_slug || r.categorySlug || getCategorySlug(r.category);
-      const isCremas = categorySlug === "cremas";
-      const parsedSizes = isCremas
-        ? ["Estándar"]
-        : (Array.isArray(r.sizes) && r.sizes.length > 0 ? r.sizes : (prev ? prev.sizes : ["Única"]));
+      const parsedSizes = Array.isArray(r.sizes) && r.sizes.length > 0
+        ? r.sizes
+        : (prev ? prev.sizes : (categorySlug === "cremas" ? ["50 ml"] : ["Única"]));
       const parsedColors = Array.isArray(r.colors) && r.colors.length > 0 ? r.colors : (prev ? prev.colors : [{ name: "Estándar", hex: "#111111" }]);
+      const rawSpecs = (r.specs && typeof r.specs === "object") ? r.specs : (prev?.specs || {});
+      const rawGallery = Array.isArray(r.images) && r.images.length > 0
+        ? r.images.filter(Boolean)
+        : (Array.isArray(rawSpecs.__gallery) && rawSpecs.__gallery.length > 0
+            ? rawSpecs.__gallery.filter(Boolean)
+            : [r.image || prev?.image, r.hover_image || r.hoverImage || prev?.hoverImage].filter(Boolean));
+      const cleanSpecs = { ...rawSpecs };
+      delete cleanSpecs.__gallery;
+      delete cleanSpecs.__costPrice;
+      const costPriceVal = r.cost_price !== undefined && r.cost_price !== null && r.cost_price !== ""
+        ? Number(r.cost_price)
+        : (r.costPrice !== undefined && r.costPrice !== null && r.costPrice !== ""
+            ? Number(r.costPrice)
+            : (rawSpecs.__costPrice !== undefined && rawSpecs.__costPrice !== null ? Number(rawSpecs.__costPrice) : (prev?.costPrice ?? null)));
       const merged = {
         ...(prev || {
           rating: 5.0,
@@ -411,16 +532,19 @@ document.addEventListener("DOMContentLoaded", () => {
         gender: r.gender || prev?.gender || "Unisex",
         subtitle: r.subtitle ?? prev?.subtitle ?? "",
         badge: r.badge ?? prev?.badge ?? "Nuevo",
-        badgeColor: r.badge_color || r.badgeColor || prev?.badgeColor || "bg-black text-white",
+        badgeColor: r.badge_color || r.badgeColor || resolveBadgeColorClass(r.badge ?? prev?.badge, prev?.badgeColor || "bg-black text-white"),
         price: Number(r.price ?? prev?.price ?? 0),
         originalPrice: r.original_price !== undefined && r.original_price !== null && r.original_price !== ""
           ? Number(r.original_price)
           : (r.originalPrice !== undefined ? r.originalPrice : (prev?.originalPrice ?? null)),
+        costPrice: Number.isFinite(costPriceVal) ? costPriceVal : null,
         stock: Number.isFinite(Number(r.stock)) ? Number(r.stock) : (prev?.stock ?? 10),
         sizes: parsedSizes,
         colors: parsedColors,
-        image: r.image || prev?.image || "https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=800&q=80",
-        hoverImage: r.hover_image || r.hoverImage || r.image || prev?.hoverImage || prev?.image || "",
+        image: rawGallery[0] || r.image || prev?.image || "https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=800&q=80",
+        hoverImage: rawGallery[1] || r.hover_image || r.hoverImage || rawGallery[0] || r.image || prev?.hoverImage || prev?.image || "",
+        images: rawGallery.length > 0 ? rawGallery : [r.image || prev?.image].filter(Boolean),
+        specs: Object.keys(cleanSpecs).length > 0 ? cleanSpecs : (prev?.specs || { "Disponibilidad": "Entrega inmediata en Perú" }),
         description: r.description ?? prev?.description ?? ""
       };
       map.set(r.id, merged);
@@ -1124,7 +1248,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const discountPct = prod.originalPrice
       ? Math.round(((prod.originalPrice - prod.price) / prod.originalPrice) * 100)
       : 0;
-    const specsEntries = Object.entries(prod.specs || {});
+      const gallery = (Array.isArray(prod.images) && prod.images.length > 0)
+        ? prod.images.filter(Boolean)
+        : [prod.image, prod.hoverImage].filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx);
+      const specsEntries = Object.entries(prod.specs || {});
 
     container.innerHTML = `
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 xl:gap-12 items-start">
@@ -1140,24 +1267,19 @@ document.addEventListener("DOMContentLoaded", () => {
                 -${discountPct}% OFF
               </span>
             ` : ""}
-            <img id="pd-main-img" src="${prod.image}" alt="${prod.name}" class="w-full h-full object-cover object-center" />
+            <img id="pd-main-img" src="${gallery[0] || prod.image}" alt="${prod.name}" class="w-full h-full object-cover object-center" />
           </div>
 
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <button 
-              type="button"
-              onclick="switchDetailImage(0, this)" 
-              class="pd-thumb-btn aspect-square rounded-2xl overflow-hidden border-2 border-black focus:outline-none transition-all bg-neutral-100"
-            >
-              <img src="${prod.image}" alt="${prod.name} vista 1" class="w-full h-full object-cover" />
-            </button>
-            <button 
-              type="button"
-              onclick="switchDetailImage(1, this)" 
-              class="pd-thumb-btn aspect-square rounded-2xl overflow-hidden border-2 border-transparent hover:border-neutral-400 focus:outline-none transition-all bg-neutral-100"
-            >
-              <img src="${prod.hoverImage}" alt="${prod.name} vista 2" class="w-full h-full object-cover" />
-            </button>
+          <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3">
+            ${gallery.map((imgUrl, idx) => `
+              <button
+                type="button"
+                onclick="switchDetailImage(${idx}, this)"
+                class="pd-thumb-btn aspect-square rounded-2xl overflow-hidden border-2 ${idx === 0 ? "border-black" : "border-transparent hover:border-neutral-400"} focus:outline-none transition-all bg-neutral-100"
+              >
+                <img src="${escapeHTML(imgUrl)}" alt="${escapeHTML(prod.name)} vista ${idx + 1}" class="w-full h-full object-cover" />
+              </button>
+            `).join("")}
           </div>
         </div>
 
@@ -1387,9 +1509,12 @@ document.addEventListener("DOMContentLoaded", () => {
   window.switchDetailImage = function(imgIdx, btnEl) {
     const prod = PRODUCTS.find(p => p.id === state.detailProductId);
     if (!prod) return;
+    const gallery = (Array.isArray(prod.images) && prod.images.length > 0)
+      ? prod.images.filter(Boolean)
+      : [prod.image, prod.hoverImage].filter(Boolean);
     const mainImg = document.getElementById("pd-main-img");
     if (mainImg) {
-      mainImg.src = imgIdx === 0 ? prod.image : prod.hoverImage;
+      mainImg.src = gallery[imgIdx] || gallery[0] || prod.image;
     }
     document.querySelectorAll(".pd-thumb-btn").forEach(b => {
       b.classList.remove("border-black");
@@ -2966,6 +3091,13 @@ document.addEventListener("DOMContentLoaded", () => {
     );
     const cfg = getCategoryConfig(rawCat);
     const isCremas = cfg.slug === "cremas";
+    const initialGallery = existing
+      ? (Array.isArray(existing.images) && existing.images.length > 0
+          ? [...existing.images]
+          : [existing.image, existing.hoverImage].filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx))
+      : [];
+    while (initialGallery.length < 2) initialGallery.push("");
+
     return {
       id: existing?.id || null,
       category: cfg.label,
@@ -2976,14 +3108,17 @@ document.addEventListener("DOMContentLoaded", () => {
       subCategory: existing?.subCategory || cfg.defaultSubCategory,
       subtitle: existing?.subtitle || "",
       badge: existing ? (existing.badge || "") : "Nuevo",
+      badgeColor: existing?.badgeColor || resolveBadgeColorClass(existing ? existing.badge : "Nuevo"),
       price: existing ? String(Number(existing.price).toFixed(2)) : "",
       originalPrice: existing?.originalPrice ? String(Number(existing.originalPrice).toFixed(2)) : "",
+      costPrice: existing?.costPrice !== null && existing?.costPrice !== undefined ? String(Number(existing.costPrice).toFixed(2)) : "",
       stock: existing ? String(existing.stock ?? 0) : "15",
-      sizes: isCremas
-        ? ["Estándar"]
-        : (Array.isArray(existing?.sizes) && existing.sizes.length > 0 ? [...existing.sizes] : [...cfg.defaultSizes]),
-      image: existing?.image || "",
-      hoverImage: existing?.hoverImage && existing.hoverImage !== existing.image ? existing.hoverImage : "",
+      sizes: Array.isArray(existing?.sizes) && existing.sizes.length > 0
+        ? [...existing.sizes.filter(s => !(isCremas && s === "Estándar"))]
+        : [...cfg.defaultSizes],
+      images: initialGallery,
+      image: initialGallery[0] || "",
+      hoverImage: initialGallery[1] || "",
       description: existing?.description || ""
     };
   }
@@ -2997,12 +3132,24 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderBadgeChipsHTML(cfg, currentBadge) {
+    const coreBadges = ["Precio Hot", "Precio Oferta", "Nuevo", "Exclusivo", "Más Vendido"];
+    const customList = Array.isArray(state.customBadges) ? state.customBadges.map(b => b.label) : [];
+    const allBadges = [];
+    [...coreBadges, ...cfg.badgeOptions, ...customList].forEach(b => {
+      if (b && !allBadges.some(x => x.toLowerCase() === b.toLowerCase())) {
+        allBadges.push(b);
+      }
+    });
     return `
-      ${cfg.badgeOptions.map(bg => `
-        <button type="button" onclick="selectAdminDraftBadge('${escapeHTML(bg)}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${currentBadge === bg ? "bg-black text-white border-black" : "bg-white text-neutral-700 border-neutral-200 hover:border-neutral-400"}">
-          ${escapeHTML(bg)}
-        </button>
-      `).join("")}
+      ${allBadges.map(bg => {
+        const isSel = currentBadge === bg;
+        const colorCls = resolveBadgeColorClass(bg);
+        return `
+          <button type="button" onclick="selectAdminDraftBadge('${escapeHTML(bg)}')" class="px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${isSel ? `${colorCls} border-black ring-2 ring-black/20` : "bg-white text-neutral-700 border-neutral-200 hover:border-neutral-400"}">
+            ${escapeHTML(bg)}
+          </button>
+        `;
+      }).join("")}
       <button type="button" onclick="selectAdminDraftBadge('')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${!currentBadge ? "bg-black text-white border-black" : "bg-white text-neutral-500 border-neutral-200 hover:border-neutral-400"}">
         Sin etiqueta
       </button>
@@ -3037,7 +3184,7 @@ document.addEventListener("DOMContentLoaded", () => {
           }).join("")}
         </div>
         <div class="flex items-center gap-2 pt-1">
-          <input id="adm-custom-size-input" type="text" placeholder="${cfg.slug === "perfumes" ? "Ej. 200 ml" : cfg.slug === "ropa" ? "Ej. XXXL" : "Ej. US 12 (45)"}" onkeydown="if(event.key==='Enter'){event.preventDefault(); addAdminDraftCustomSize();}" class="flex-1 px-3 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+          <input id="adm-custom-size-input" type="text" placeholder="${(cfg.slug === "perfumes" || cfg.slug === "cremas") ? "Ej. 120 ml" : cfg.slug === "ropa" ? "Ej. XXXL" : "Ej. US 12 (45)"}" onkeydown="if(event.key==='Enter'){event.preventDefault(); addAdminDraftCustomSize();}" class="flex-1 px-3 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
           <button type="button" onclick="addAdminDraftCustomSize()" class="px-3.5 py-2 rounded-xl border border-neutral-300 hover:border-black text-xs font-bold text-neutral-800 bg-neutral-50 hover:bg-white">+ Agregar</button>
         </div>
         <div>
@@ -3068,7 +3215,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function renderPreviewSizeRowHTML(cfg, activeSizes) {
     return `
-      <span class="text-[10px] text-neutral-400 font-medium">${cfg.supportsSizes ? `${activeSizes.length} ${cfg.slug === "perfumes" ? "presentaciones" : "tallas"}` : "Sin talla · Venta directa"}</span>
+      <span class="text-[10px] text-neutral-400 font-medium">${cfg.supportsSizes ? `${activeSizes.length} ${(cfg.slug === "perfumes" || cfg.slug === "cremas") ? "presentaciones (ml)" : "tallas"}` : "Sin talla · Venta directa"}</span>
       ${cfg.supportsSizes && activeSizes[0]
         ? `<span class="text-[10px] font-bold bg-neutral-100 text-neutral-700 px-2 py-0.5 rounded">${escapeHTML(activeSizes[0])}</span>`
         : ""
@@ -3077,22 +3224,34 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderMediaSectionInnerHTML(d) {
+    const gallery = Array.isArray(d.images) && d.images.length >= 2 ? d.images : [d.image || "", d.hoverImage || ""];
+    d.images = gallery;
+    d.image = gallery[0] || "";
+    d.hoverImage = gallery[1] || "";
+
     return `
-      <div class="flex items-center justify-between">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h4 class="text-xs font-black uppercase tracking-wider text-neutral-900">1. Imágenes del Producto</h4>
-          <p class="text-[11px] text-neutral-500">Toca el botón <strong>+</strong> para elegir desde tu galería, cámara o computadora.</p>
+          <h4 class="text-xs font-black uppercase tracking-wider text-neutral-900">1. Imágenes del Producto (${gallery.filter(Boolean).length} cargadas)</h4>
+          <p class="text-[11px] text-neutral-500">Agrega 2, 3, 4 o más fotos desde tu dispositivo o pegando una URL.</p>
         </div>
-        ${d.image && d.hoverImage ? `
-          <button type="button" onclick="swapProductDraftImages()" class="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-700 hover:text-black border border-neutral-200 rounded-lg px-2.5 py-1 hover:bg-neutral-50">
-            <i data-lucide="arrow-left-right" class="w-3 h-3"></i>
-            <span>Intercambiar</span>
-          </button>
-        ` : ""}
+        <div class="flex items-center gap-2">
+          ${gallery[0] && gallery[1] ? `
+            <button type="button" onclick="swapProductDraftImages()" class="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-700 hover:text-black border border-neutral-200 rounded-lg px-2.5 py-1 hover:bg-neutral-50">
+              <i data-lucide="arrow-left-right" class="w-3 h-3"></i>
+              <span>Intercambiar 1↔2</span>
+            </button>
+          ` : ""}
+          ${gallery.length < 8 ? `
+            <button type="button" onclick="addProductDraftImageSlot()" class="inline-flex items-center gap-1 text-[11px] font-bold bg-black text-white rounded-lg px-2.5 py-1 hover:bg-neutral-800">
+              <i data-lucide="plus" class="w-3 h-3"></i>
+              <span>Agregar foto</span>
+            </button>
+          ` : ""}
+        </div>
       </div>
-      <div class="grid grid-cols-2 gap-3.5">
-        ${renderImageUploadSlot("image", "Imagen Principal", true, d.image)}
-        ${renderImageUploadSlot("hoverImage", "Imagen Secundaria", false, d.hoverImage)}
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        ${gallery.map((imgUrl, idx) => renderImageUploadSlot(idx, idx === 0 ? "Imagen 1 (Principal)" : `Imagen ${idx + 1}`, idx === 0, imgUrl)).join("")}
       </div>
     `;
   }
@@ -3224,6 +3383,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const elDisc = document.getElementById("adm-prev-discount");
     const elUsd = document.getElementById("adm-prev-usd");
     const elBadge = document.getElementById("adm-prev-badge");
+    const elMargin = document.getElementById("adm-prod-margin-preview");
 
     if (elName) elName.textContent = d.name.trim() || "Nombre del producto";
     if (elBrandSub) elBrandSub.textContent = `${(d.brand || "Jeydixon").trim()} · ${(d.subCategory || cfg.defaultSubCategory).trim()}`;
@@ -3250,9 +3410,19 @@ document.addEventListener("DOMContentLoaded", () => {
       const b = (d.badge || "").trim();
       if (b) {
         elBadge.textContent = b;
-        elBadge.classList.remove("hidden");
+        elBadge.className = `${d.badgeColor || resolveBadgeColorClass(b)} absolute top-2.5 left-2.5 text-[10px] font-black px-2.5 py-0.5 rounded uppercase tracking-wider`;
       } else {
         elBadge.classList.add("hidden");
+      }
+    }
+    if (elMargin) {
+      const costNum = parseFloat(d.costPrice);
+      if (Number.isFinite(costNum) && costNum > 0 && priceNum > 0) {
+        const profit = priceNum - costNum;
+        const marginPct = (profit / priceNum) * 100;
+        elMargin.innerHTML = `<span class="${profit >= 0 ? "text-green-700" : "text-red-700"} font-bold">Ganancia estimada: ${profit >= 0 ? "+" : "-"}${formatPrice(Math.abs(profit))} (${marginPct.toFixed(1)}% margen)</span>`;
+      } else {
+        elMargin.innerHTML = `<span class="text-neutral-400">Ingresa Precio Costo y Precio Ahora para ver tu margen neto (solo visible para Admin).</span>`;
       }
     }
   }
@@ -3328,9 +3498,7 @@ document.addEventListener("DOMContentLoaded", () => {
     state.productDraft.category = nextCfg.label;
     state.productDraft.categorySlug = nextCfg.slug;
 
-    if (nextCfg.slug === "cremas") {
-      state.productDraft.sizes = ["Estándar"];
-    } else if (prevCfg.slug === "cremas" || prevCfg.slug !== nextCfg.slug) {
+    if (prevCfg.slug !== nextCfg.slug || !Array.isArray(state.productDraft.sizes) || state.productDraft.sizes.length === 0) {
       state.productDraft.sizes = [...nextCfg.defaultSizes];
     }
 
@@ -3375,11 +3543,39 @@ document.addEventListener("DOMContentLoaded", () => {
   window.selectAdminDraftBadge = function(badgeText) {
     if (!state.productDraft) return;
     state.productDraft.badge = badgeText;
+    state.productDraft.badgeColor = resolveBadgeColorClass(badgeText, "bg-black text-white");
+    const badgeInput = document.getElementById("adm-prod-badge");
+    if (badgeInput) badgeInput.value = badgeText;
     updateAdminCategorySectionsInPlace();
   };
 
+  window.addAdminCustomBadge = function() {
+    if (!state.productDraft) return;
+    const labelInput = document.getElementById("adm-new-badge-label");
+    const colorSelect = document.getElementById("adm-new-badge-color");
+    const label = (labelInput?.value || "").trim();
+    const colorClass = colorSelect?.value || "bg-red-600 text-white";
+    if (!label) {
+      showToast("Escribe el nombre de la nueva etiqueta.");
+      return;
+    }
+    const existingList = Array.isArray(state.customBadges) ? [...state.customBadges] : [];
+    const idx = existingList.findIndex(b => b.label.toLowerCase() === label.toLowerCase());
+    if (idx >= 0) existingList[idx] = { label, colorClass };
+    else existingList.push({ label, colorClass });
+    state.customBadges = existingList;
+    localStorage.setItem("jeydixon_custom_badges", JSON.stringify(existingList));
+    state.productDraft.badge = label;
+    state.productDraft.badgeColor = colorClass;
+    const badgeInput = document.getElementById("adm-prod-badge");
+    if (badgeInput) badgeInput.value = label;
+    if (labelInput) labelInput.value = "";
+    updateAdminCategorySectionsInPlace();
+    showToast(`Etiqueta "${label}" creada y seleccionada.`);
+  };
+
   window.toggleAdminDraftSize = function(sizeLabel) {
-    if (!state.productDraft || state.productDraft.categorySlug === "cremas") return;
+    if (!state.productDraft) return;
     const current = Array.isArray(state.productDraft.sizes) ? [...state.productDraft.sizes] : [];
     const idx = current.indexOf(sizeLabel);
     if (idx >= 0) {
@@ -3396,30 +3592,60 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   window.addAdminDraftCustomSize = function() {
-    if (!state.productDraft || state.productDraft.categorySlug === "cremas") return;
+    if (!state.productDraft) return;
     const input = document.getElementById("adm-custom-size-input");
-    const val = (input?.value || "").trim();
+    let val = (input?.value || "").trim();
     if (!val) return;
+    if ((state.productDraft.categorySlug === "cremas" || state.productDraft.categorySlug === "perfumes") && /^\d+(\.\d+)?$/.test(val)) {
+      val = `${val} ml`;
+    }
     const current = Array.isArray(state.productDraft.sizes) ? [...state.productDraft.sizes] : [];
     if (!current.includes(val)) current.push(val);
     state.productDraft.sizes = current;
     updateAdminCategorySectionsInPlace();
   };
 
-  window.triggerProductImagePicker = function(slot) {
-    const input = document.getElementById(slot === "hoverImage" ? "adm-img-file-hover" : "adm-img-file-primary");
+  window.triggerProductImagePicker = function(slotIndex) {
+    const input = document.getElementById(`adm-img-file-${slotIndex}`);
     if (input) input.click();
   };
 
-  window.handleProductImageFileChange = async function(inputEl, slot) {
+  window.addProductDraftImageSlot = function() {
+    if (!state.productDraft) return;
+    if (!Array.isArray(state.productDraft.images)) state.productDraft.images = [state.productDraft.image || "", state.productDraft.hoverImage || ""];
+    if (state.productDraft.images.length >= 8) {
+      showToast("Máximo 8 imágenes por producto.");
+      return;
+    }
+    state.productDraft.images.push("");
+    updateAdminMediaInPlace();
+  };
+
+  window.syncProductDraftImageUrl = function(slotIndex, urlVal) {
+    if (!state.productDraft || !Array.isArray(state.productDraft.images)) return;
+    state.productDraft.images[slotIndex] = (urlVal || "").trim();
+    state.productDraft.image = state.productDraft.images[0] || "";
+    state.productDraft.hoverImage = state.productDraft.images[1] || "";
+    const prevImgBox = document.getElementById("adm-prev-img-slot");
+    if (prevImgBox && slotIndex === 0) {
+      prevImgBox.innerHTML = state.productDraft.image
+        ? `<img src="${escapeHTML(state.productDraft.image)}" alt="Vista previa" class="w-full h-full object-cover object-center" />`
+        : `<div class="flex flex-col items-center text-neutral-400"><i data-lucide="image" class="w-8 h-8 mb-1.5"></i><span class="text-[11px] font-medium">Sin imagen aún</span></div>`;
+    }
+  };
+
+  window.handleProductImageFileChange = async function(inputEl, slotIndex) {
     const file = inputEl && inputEl.files && inputEl.files[0];
     if (!file || !state.productDraft) return;
-    state.productImageBusySlot = slot;
+    state.productImageBusySlot = slotIndex;
     updateAdminMediaInPlace();
     try {
       const dataUrl = await compressProductImageFile(file);
-      state.productDraft[slot] = dataUrl;
-      showToast(slot === "image" ? "Imagen principal cargada." : "Imagen secundaria cargada.");
+      if (!Array.isArray(state.productDraft.images)) state.productDraft.images = [];
+      state.productDraft.images[slotIndex] = dataUrl;
+      state.productDraft.image = state.productDraft.images[0] || "";
+      state.productDraft.hoverImage = state.productDraft.images[1] || "";
+      showToast(`Imagen ${slotIndex + 1} cargada.`);
     } catch (err) {
       showToast(err.message || "No se pudo procesar la imagen.");
     } finally {
@@ -3428,16 +3654,19 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
-  window.handleProductImageDrop = async function(event, slot) {
+  window.handleProductImageDrop = async function(event, slotIndex) {
     event.preventDefault();
     const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
     if (!file || !state.productDraft) return;
-    state.productImageBusySlot = slot;
+    state.productImageBusySlot = slotIndex;
     updateAdminMediaInPlace();
     try {
       const dataUrl = await compressProductImageFile(file);
-      state.productDraft[slot] = dataUrl;
-      showToast(slot === "image" ? "Imagen principal cargada." : "Imagen secundaria cargada.");
+      if (!Array.isArray(state.productDraft.images)) state.productDraft.images = [];
+      state.productDraft.images[slotIndex] = dataUrl;
+      state.productDraft.image = state.productDraft.images[0] || "";
+      state.productDraft.hoverImage = state.productDraft.images[1] || "";
+      showToast(`Imagen ${slotIndex + 1} cargada.`);
     } catch (err) {
       showToast(err.message || "No se pudo procesar la imagen.");
     } finally {
@@ -3446,17 +3675,25 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
-  window.removeProductDraftImage = function(slot) {
-    if (!state.productDraft) return;
-    state.productDraft[slot] = "";
+  window.removeProductDraftImage = function(slotIndex) {
+    if (!state.productDraft || !Array.isArray(state.productDraft.images)) return;
+    if (state.productDraft.images.length > 2) {
+      state.productDraft.images.splice(slotIndex, 1);
+    } else {
+      state.productDraft.images[slotIndex] = "";
+    }
+    state.productDraft.image = state.productDraft.images[0] || "";
+    state.productDraft.hoverImage = state.productDraft.images[1] || "";
     updateAdminMediaInPlace();
   };
 
   window.swapProductDraftImages = function() {
-    if (!state.productDraft || !state.productDraft.image || !state.productDraft.hoverImage) return;
-    const tmp = state.productDraft.image;
-    state.productDraft.image = state.productDraft.hoverImage;
-    state.productDraft.hoverImage = tmp;
+    if (!state.productDraft || !Array.isArray(state.productDraft.images) || state.productDraft.images.length < 2) return;
+    const tmp = state.productDraft.images[0];
+    state.productDraft.images[0] = state.productDraft.images[1];
+    state.productDraft.images[1] = tmp;
+    state.productDraft.image = state.productDraft.images[0] || "";
+    state.productDraft.hoverImage = state.productDraft.images[1] || "";
     updateAdminMediaInPlace();
   };
 
@@ -3480,13 +3717,17 @@ document.addEventListener("DOMContentLoaded", () => {
     const price = parseFloat(document.getElementById("adm-prod-price")?.value ?? draft.price);
     const origRaw = (document.getElementById("adm-prod-orig-price")?.value ?? draft.originalPrice ?? "").trim();
     const originalPrice = origRaw ? parseFloat(origRaw) : null;
+    const costRaw = (document.getElementById("adm-prod-cost-price")?.value ?? draft.costPrice ?? "").trim();
+    const costPrice = costRaw ? parseFloat(costRaw) : null;
     const stock = Math.max(0, parseInt(document.getElementById("adm-prod-stock")?.value ?? draft.stock ?? "0", 10) || 0);
     const badge = (document.getElementById("adm-prod-badge")?.value ?? draft.badge ?? "").trim();
-    const image = (draft.image || "").trim();
-    const hoverImage = (draft.hoverImage || image).trim();
-    const sizes = categorySlug === "cremas"
-      ? ["Estándar"]
-      : (Array.isArray(draft.sizes) && draft.sizes.length > 0 ? draft.sizes : [...cfg.defaultSizes]);
+    const badgeColor = draft.badgeColor || resolveBadgeColorClass(badge, existing?.badgeColor || "bg-black text-white");
+    const gallery = (Array.isArray(draft.images) ? draft.images : [draft.image, draft.hoverImage])
+      .map(u => String(u || "").trim())
+      .filter(Boolean);
+    const image = gallery[0] || "";
+    const hoverImage = gallery[1] || image;
+    const sizes = Array.isArray(draft.sizes) && draft.sizes.length > 0 ? draft.sizes : [...cfg.defaultSizes];
     const subtitle = (document.getElementById("adm-prod-subtitle")?.value ?? draft.subtitle).trim() || `${category} · ${subCategory}`;
     const description = (document.getElementById("adm-prod-desc")?.value ?? draft.description).trim() || subtitle;
 
@@ -3503,6 +3744,10 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
+    const baseSpecs = (existing?.specs && typeof existing.specs === "object") ? { ...existing.specs } : {};
+    baseSpecs.__gallery = gallery;
+    if (Number.isFinite(costPrice) && costPrice >= 0) baseSpecs.__costPrice = costPrice;
+
     const row = {
       id,
       sku,
@@ -3514,14 +3759,17 @@ document.addEventListener("DOMContentLoaded", () => {
       gender: existing?.gender || "Unisex",
       subtitle,
       badge,
-      badge_color: existing?.badgeColor || "bg-black text-white",
+      badge_color: badgeColor,
       price,
       original_price: originalPrice && originalPrice > price ? originalPrice : null,
+      cost_price: Number.isFinite(costPrice) && costPrice >= 0 ? costPrice : null,
       stock,
       sizes,
       colors: existing?.colors || [{ name: "Estándar", hex: "#111111" }],
       image,
       hover_image: hoverImage,
+      images: gallery,
+      specs: baseSpecs,
       description,
       is_deleted: false,
       updated_at: new Date().toISOString()
@@ -3539,7 +3787,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (sb && state.storeProductsReady) {
-      const { error } = await sb.from("store_products").upsert(row, { onConflict: "id" });
+      let { error } = await sb.from("store_products").upsert(row, { onConflict: "id" });
+      if (error && (error.code === "42703" || error.code === "PGRST204" || (error.message || "").includes("cost_price") || (error.message || "").includes("images") || (error.message || "").includes("specs"))) {
+        const { cost_price: _cp, images: _imgs, specs: _sp, ...fallbackRow } = row;
+        const retry = await sb.from("store_products").upsert(fallbackRow, { onConflict: "id" });
+        error = retry.error;
+      }
       if (error) {
         const code = error.code || "";
         if (code === "42P01" || code === "PGRST205") state.storeProductsReady = false;
@@ -4031,56 +4284,58 @@ document.addEventListener("DOMContentLoaded", () => {
     initIcons();
   };
 
-  function renderImageUploadSlot(slot, label, requiredMark, imageUrl) {
-    const isBusy = state.productImageBusySlot === slot;
-    const inputId = slot === "hoverImage" ? "adm-img-file-hover" : "adm-img-file-primary";
+  function renderImageUploadSlot(slotIndex, label, requiredMark, imageUrl) {
+    const isBusy = state.productImageBusySlot === slotIndex;
+    const inputId = `adm-img-file-${slotIndex}`;
     const hasImg = Boolean(imageUrl && imageUrl.trim());
+    const urlValue = hasImg && !String(imageUrl).startsWith("data:") ? imageUrl : "";
     return `
-      <div class="flex flex-col">
-        <div class="flex items-center justify-between mb-1.5">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-700">${label} ${requiredMark ? `<span class="text-red-500">*</span>` : `<span class="text-neutral-400 font-medium normal-case">(Opcional)</span>`}</span>
-          ${hasImg ? `<span class="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Lista</span>` : ""}
+      <div class="flex flex-col gap-1.5">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-neutral-700 truncate">${escapeHTML(label)} ${requiredMark ? `<span class="text-red-500">*</span>` : ""}</span>
+          ${hasImg ? `<span class="text-[9px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full">Lista</span>` : ""}
         </div>
-        <input id="${inputId}" type="file" accept="image/*" class="hidden" onchange="handleProductImageFileChange(this, '${slot}')" />
+        <input id="${inputId}" type="file" accept="image/*" class="hidden" onchange="handleProductImageFileChange(this, ${slotIndex})" />
         <div
-          onclick="${isBusy ? "" : `triggerProductImagePicker('${slot}')`}"
+          onclick="${isBusy ? "" : `triggerProductImagePicker(${slotIndex})`}"
           ondragover="event.preventDefault()"
-          ondrop="handleProductImageDrop(event, '${slot}')"
-          class="group relative h-44 sm:h-48 w-full rounded-2xl overflow-hidden transition-all cursor-pointer select-none ${hasImg
+          ondrop="handleProductImageDrop(event, ${slotIndex})"
+          class="group relative h-36 sm:h-40 w-full rounded-2xl overflow-hidden transition-all cursor-pointer select-none ${hasImg
             ? "border border-neutral-200 bg-neutral-100 hover:border-black"
             : "border-2 border-dashed border-neutral-300 bg-neutral-50/70 hover:bg-neutral-100 hover:border-black"}"
         >
           ${hasImg ? `
             <img src="${escapeHTML(imageUrl)}" alt="${escapeHTML(label)}" class="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]" />
-            <div class="absolute inset-x-2.5 bottom-2.5 flex items-center justify-between gap-1.5 z-10">
+            <div class="absolute inset-x-2 bottom-2 flex items-center justify-between gap-1.5 z-10">
               <button
                 type="button"
-                onclick="event.stopPropagation(); triggerProductImagePicker('${slot}')"
-                class="flex-1 inline-flex items-center justify-center gap-1.5 bg-white/95 hover:bg-white text-black text-[11px] font-bold py-1.5 px-2.5 rounded-xl shadow-md backdrop-blur-sm transition"
+                onclick="event.stopPropagation(); triggerProductImagePicker(${slotIndex})"
+                class="flex-1 inline-flex items-center justify-center gap-1 bg-white/95 hover:bg-white text-black text-[10px] font-bold py-1 px-2 rounded-lg shadow-md backdrop-blur-sm transition"
               >
-                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <i data-lucide="plus" class="w-3 h-3"></i>
                 <span>Cambiar</span>
               </button>
               <button
                 type="button"
-                onclick="event.stopPropagation(); removeProductDraftImage('${slot}')"
-                class="inline-flex items-center justify-center bg-black/80 hover:bg-red-600 text-white p-1.5 rounded-xl shadow-md transition"
+                onclick="event.stopPropagation(); removeProductDraftImage(${slotIndex})"
+                class="inline-flex items-center justify-center bg-black/80 hover:bg-red-600 text-white p-1.5 rounded-lg shadow-md transition"
                 title="Quitar imagen"
                 aria-label="Quitar imagen"
               >
-                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                <i data-lucide="trash-2" class="w-3 h-3"></i>
               </button>
             </div>
           ` : `
-            <div class="h-full w-full flex flex-col items-center justify-center p-4 text-center">
-              <div class="w-12 h-12 rounded-2xl bg-white border border-neutral-200 shadow-xs flex items-center justify-center mb-2.5 group-hover:bg-black group-hover:text-white group-hover:border-black transition-colors">
-                <i data-lucide="${isBusy ? "loader-2" : "plus"}" class="w-5 h-5 ${isBusy ? "animate-spin" : ""}"></i>
+            <div class="h-full w-full flex flex-col items-center justify-center p-3 text-center">
+              <div class="w-10 h-10 rounded-xl bg-white border border-neutral-200 shadow-xs flex items-center justify-center mb-1.5 group-hover:bg-black group-hover:text-white group-hover:border-black transition-colors">
+                <i data-lucide="${isBusy ? "loader-2" : "plus"}" class="w-4 h-4 ${isBusy ? "animate-spin" : ""}"></i>
               </div>
-              <span class="text-xs font-bold text-neutral-900">${isBusy ? "Optimizando foto..." : "Agregar imagen"}</span>
-              <span class="text-[10px] text-neutral-500 mt-0.5 leading-tight">Desde celular, tablet o PC</span>
+              <span class="text-[11px] font-bold text-neutral-900">${isBusy ? "Optimizando..." : "Subir foto"}</span>
+              <span class="text-[9px] text-neutral-500 mt-0.5 leading-tight">o pega URL abajo</span>
             </div>
           `}
         </div>
+        <input type="url" value="${escapeHTML(urlValue)}" oninput="syncProductDraftImageUrl(${slotIndex}, this.value)" placeholder="https://... (URL opcional)" class="w-full px-2.5 py-1.5 rounded-lg border border-neutral-200 text-[10px] bg-white focus:outline-none focus:border-black" />
       </div>
     `;
   }
@@ -4179,30 +4434,59 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 <!-- Etiqueta / Badge -->
                 <div>
-                  <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1.5">Etiqueta destacada</label>
+                  <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1.5">Etiqueta destacada (Precio Hot, Precio Oferta, etc.)</label>
                   <div id="adm-badge-chips" class="flex flex-wrap gap-1.5 mb-2">
                     ${renderBadgeChipsHTML(cfg, d.badge)}
                   </div>
-                  <input id="adm-prod-badge" type="text" value="${escapeHTML(d.badge)}" oninput="syncAdminDraftField('badge', this.value)" placeholder="Ej. Nuevo (opcional)" class="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                  <input id="adm-prod-badge" type="text" value="${escapeHTML(d.badge)}" oninput="syncAdminDraftField('badge', this.value)" placeholder="Ej. Precio Hot, Precio Oferta (opcional)" class="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black mb-2" />
+                  <div class="p-2.5 rounded-xl bg-neutral-50 border border-neutral-200 flex flex-wrap items-center gap-2">
+                    <input id="adm-new-badge-label" type="text" placeholder="Crear nueva etiqueta (ej. Cyber, 2x1)" class="flex-1 min-w-[140px] px-3 py-1.5 rounded-lg border border-neutral-300 text-[11px] bg-white focus:outline-none focus:border-black" />
+                    <select id="adm-new-badge-color" class="px-2.5 py-1.5 rounded-lg border border-neutral-300 text-[11px] font-bold bg-white">
+                      <option value="bg-red-600 text-white">Rojo Hot</option>
+                      <option value="bg-amber-400 text-black">Ámbar Oferta</option>
+                      <option value="bg-black text-white">Negro Oficial</option>
+                      <option value="bg-[#c5a059] text-black">Dorado VIP</option>
+                      <option value="bg-emerald-600 text-white">Verde Destacado</option>
+                    </select>
+                    <button type="button" onclick="addAdminCustomBadge()" class="px-3 py-1.5 rounded-lg bg-black text-white text-[11px] font-bold hover:bg-neutral-800 whitespace-nowrap">+ Crear Etiqueta</button>
+                  </div>
                 </div>
               </section>
 
-              <!-- Bloque 3: Precio e Inventario -->
+              <!-- Bloque 3: Precios (Costo, Antes, Ahora) e Inventario -->
               <section class="pt-5 border-t border-neutral-100 space-y-3.5">
-                <h4 class="text-xs font-black uppercase tracking-wider text-neutral-900">3. Precio e Inventario</h4>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h4 class="text-xs font-black uppercase tracking-wider text-neutral-900">3. Precios e Inventario</h4>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-700">Base: Soles (S/ PEN) · TC ${state.exchangeRate.toFixed(2)}</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div>
-                    <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Precio Venta (S/) *</label>
-                    <input id="adm-prod-price" type="number" step="0.01" min="1" required value="${escapeHTML(d.price)}" oninput="syncAdminDraftField('price', this.value)" placeholder="189.90" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-black bg-white focus:outline-none focus:border-black" />
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Precio Costo (S/)</label>
+                    <input id="adm-prod-cost-price" type="number" step="0.01" min="0" value="${escapeHTML(d.costPrice)}" oninput="syncAdminDraftField('costPrice', this.value)" placeholder="Ej. 95.00" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold bg-neutral-50 focus:outline-none focus:border-black" />
                   </div>
                   <div>
-                    <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Precio Anterior S/</label>
-                    <input id="adm-prod-orig-price" type="number" step="0.01" min="0" value="${escapeHTML(d.originalPrice)}" oninput="syncAdminDraftField('originalPrice', this.value)" placeholder="Opcional" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Precio Antes (S/)</label>
+                    <input id="adm-prod-orig-price" type="number" step="0.01" min="0" value="${escapeHTML(d.originalPrice)}" oninput="syncAdminDraftField('originalPrice', this.value)" placeholder="Ej. 249.90" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Precio Ahora (S/) *</label>
+                    <input id="adm-prod-price" type="number" step="0.01" min="1" required value="${escapeHTML(d.price)}" oninput="syncAdminDraftField('price', this.value)" placeholder="189.90" class="w-full px-3.5 py-2.5 rounded-xl border border-black text-xs font-black bg-white focus:outline-none" />
                   </div>
                   <div>
                     <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Stock disponible *</label>
                     <input id="adm-prod-stock" type="number" min="0" required value="${escapeHTML(d.stock)}" oninput="syncAdminDraftField('stock', this.value)" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-black" />
                   </div>
+                </div>
+                <div id="adm-prod-margin-preview" class="text-[11px] bg-neutral-50 px-3.5 py-2 rounded-xl border border-neutral-200">
+                  ${(() => {
+                    const costNum = parseFloat(d.costPrice);
+                    if (Number.isFinite(costNum) && costNum > 0 && priceNum > 0) {
+                      const profit = priceNum - costNum;
+                      const marginPct = (profit / priceNum) * 100;
+                      return `<span class="${profit >= 0 ? "text-green-700" : "text-red-700"} font-bold">Ganancia estimada: ${profit >= 0 ? "+" : "-"}${formatPrice(Math.abs(profit))} (${marginPct.toFixed(1)}% margen)</span>`;
+                    }
+                    return `<span class="text-neutral-400">Ingresa Precio Costo y Precio Ahora para ver tu margen neto (solo visible para Admin).</span>`;
+                  })()}
                 </div>
               </section>
 
@@ -4235,7 +4519,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         : `<div class="flex flex-col items-center text-neutral-400"><i data-lucide="image" class="w-8 h-8 mb-1.5"></i><span class="text-[11px] font-medium">Sin imagen aún</span></div>`
                       }
                     </div>
-                    <span id="adm-prev-badge" class="${d.badge ? "" : "hidden"} absolute top-2.5 left-2.5 bg-black text-white text-[10px] font-black px-2.5 py-0.5 rounded uppercase tracking-wider">
+                    <span id="adm-prev-badge" class="${d.badge ? "" : "hidden"} absolute top-2.5 left-2.5 ${d.badgeColor || resolveBadgeColorClass(d.badge)} text-[10px] font-black px-2.5 py-0.5 rounded uppercase tracking-wider">
                       ${escapeHTML(d.badge || "")}
                     </span>
                   </div>
@@ -4938,8 +5222,22 @@ document.addEventListener("DOMContentLoaded", () => {
             <form id="admin-rate-form" onsubmit="submitAdminExchangeRateForm(event)" class="lg:col-span-6 bg-white rounded-3xl border border-neutral-200 p-6 sm:p-7 space-y-4">
               <div>
                 <span class="text-[10px] font-black uppercase tracking-widest text-amber-700">Control Exclusivo de Moneda</span>
-                <h2 class="font-heading font-black text-xl text-neutral-900 mt-0.5">Actualizar Tipo de Cambio del Día</h2>
-                <p class="text-xs text-neutral-600 mt-1">Solo tu cuenta administradora puede modificar este valor. Impacta automáticamente precios en USD y cálculo de puntos JeyClub (5 pts por cada $1 USD).</p>
+                <h2 class="font-heading font-black text-xl text-neutral-900 mt-0.5">Moneda de Trabajo y Tipo de Cambio</h2>
+                <p class="text-xs text-neutral-600 mt-1">Elige si la web trabaja solo en Soles, solo en Dólares o con selector libre para el cliente, y actualiza el tipo de cambio.</p>
+              </div>
+              <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-neutral-800 mb-2">Moneda activa en toda la web</label>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <button type="button" onclick="setAdminCurrencyMode('PEN_ONLY')" class="px-3 py-2.5 rounded-xl text-xs font-bold border transition ${state.currencyMode === "PEN_ONLY" ? "bg-black text-white border-black" : "bg-neutral-50 text-neutral-700 border-neutral-200 hover:border-black"}">
+                    Solo Soles (S/ PEN)
+                  </button>
+                  <button type="button" onclick="setAdminCurrencyMode('USD_ONLY')" class="px-3 py-2.5 rounded-xl text-xs font-bold border transition ${state.currencyMode === "USD_ONLY" ? "bg-black text-white border-black" : "bg-neutral-50 text-neutral-700 border-neutral-200 hover:border-black"}">
+                    Solo Dólares ($ USD)
+                  </button>
+                  <button type="button" onclick="setAdminCurrencyMode('BOTH')" class="px-3 py-2.5 rounded-xl text-xs font-bold border transition ${state.currencyMode === "BOTH" ? "bg-black text-white border-black" : "bg-neutral-50 text-neutral-700 border-neutral-200 hover:border-black"}">
+                    Ambos (Cliente elige)
+                  </button>
+                </div>
               </div>
               <div>
                 <label for="admin-rate-input" class="block text-xs font-bold uppercase tracking-wider text-neutral-800 mb-1.5">Soles peruanos (PEN) por $1.00 USD</label>
@@ -5348,9 +5646,9 @@ document.addEventListener("DOMContentLoaded", () => {
                     <tr class="bg-[#111111] text-white uppercase tracking-wider text-[11px]">
                       <th class="py-3.5 px-4">Producto &amp; SKU</th>
                       <th class="py-3.5 px-4">Categoría</th>
-                      <th class="py-3.5 px-4">Detalle / Tallas</th>
-                      <th class="py-3.5 px-4">Precio PEN</th>
-                      <th class="py-3.5 px-4">Precio USD</th>
+                      <th class="py-3.5 px-4">Detalle / Tallas / ml</th>
+                      <th class="py-3.5 px-4">Costo / Margen</th>
+                      <th class="py-3.5 px-4">Precio Ahora / Antes</th>
                       <th class="py-3.5 px-4">Stock</th>
                       <th class="py-3.5 px-4 text-right">Acciones</th>
                     </tr>
@@ -5363,13 +5661,15 @@ document.addEventListener("DOMContentLoaded", () => {
                       const sizeSummary = sizeless
                         ? `<span class="text-[10px] font-semibold bg-neutral-100 text-neutral-600 px-2 py-0.5 rounded-full">Sin talla</span>`
                         : `<span class="text-[11px] text-neutral-600">${escapeHTML((p.sizes || []).slice(0, 2).join(", "))}${(p.sizes || []).length > 2 ? ` +${p.sizes.length - 2}` : ""}</span>`;
+                      const hasCost = Number.isFinite(Number(p.costPrice)) && Number(p.costPrice) > 0;
+                      const profitPen = hasCost ? Number(p.price) - Number(p.costPrice) : 0;
                       return `
                       <tr class="hover:bg-neutral-50">
                         <td class="py-3 px-4 flex items-center gap-3">
                           <img src="${escapeHTML(p.image)}" alt="${escapeHTML(p.name)}" class="w-10 h-10 rounded-lg object-cover bg-neutral-100 flex-shrink-0" />
                           <div>
                             <span class="font-bold text-neutral-900 block">${escapeHTML(p.name)}</span>
-                            <span class="text-[10px] font-mono text-neutral-500">SKU: ${escapeHTML(p.sku || p.id)}</span>
+                            <span class="text-[10px] font-mono text-neutral-500">SKU: ${escapeHTML(p.sku || p.id)} ${p.badge ? `· <strong class="text-black">${escapeHTML(p.badge)}</strong>` : ""}</span>
                           </div>
                         </td>
                         <td class="py-3 px-4">
@@ -5381,8 +5681,15 @@ document.addEventListener("DOMContentLoaded", () => {
                             <div>${sizeSummary}</div>
                           </div>
                         </td>
-                        <td class="py-3 px-4 font-bold text-neutral-900">${formatPrice(p.price, "PEN")}</td>
-                        <td class="py-3 px-4 font-bold text-neutral-900">${formatPrice(p.price, "USD")} USD</td>
+                        <td class="py-3 px-4">
+                          ${hasCost
+                            ? `<span class="font-bold text-neutral-800 block">${formatPrice(p.costPrice)}</span><span class="text-[10px] font-bold ${profitPen >= 0 ? "text-green-700" : "text-red-700"}">${profitPen >= 0 ? "+" : "-"}${formatPrice(Math.abs(profitPen))}</span>`
+                            : `<span class="text-[11px] text-neutral-400">—</span>`}
+                        </td>
+                        <td class="py-3 px-4">
+                          <span class="font-bold text-neutral-900 block">${formatPrice(p.price)}</span>
+                          ${p.originalPrice && p.originalPrice > p.price ? `<span class="text-[10px] text-neutral-400 line-through">${formatPrice(p.originalPrice)}</span>` : ""}
+                        </td>
                         <td class="py-3 px-4 font-bold ${(p.stock || 0) <= 10 ? "text-red-600" : "text-green-700"}">${p.stock} u.</td>
                         <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                           <button type="button" onclick="openAdminProductForm('${escapeHTML(p.id)}')" class="px-3 py-1.5 rounded-lg bg-black text-white text-[11px] font-bold hover:bg-neutral-800">Editar</button>
