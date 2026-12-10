@@ -2988,6 +2988,213 @@ document.addEventListener("DOMContentLoaded", () => {
     };
   }
 
+  function renderSubCategoryChipsHTML(cfg, currentSub) {
+    return cfg.subCategories.map(sc => `
+      <button type="button" onclick="selectAdminDraftSubCategory('${escapeHTML(sc)}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${currentSub === sc ? "bg-black text-white border-black" : "bg-white text-neutral-700 border-neutral-200 hover:border-neutral-400"}">
+        ${escapeHTML(sc)}
+      </button>
+    `).join("");
+  }
+
+  function renderBadgeChipsHTML(cfg, currentBadge) {
+    return `
+      ${cfg.badgeOptions.map(bg => `
+        <button type="button" onclick="selectAdminDraftBadge('${escapeHTML(bg)}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${currentBadge === bg ? "bg-black text-white border-black" : "bg-white text-neutral-700 border-neutral-200 hover:border-neutral-400"}">
+          ${escapeHTML(bg)}
+        </button>
+      `).join("")}
+      <button type="button" onclick="selectAdminDraftBadge('')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${!currentBadge ? "bg-black text-white border-black" : "bg-white text-neutral-500 border-neutral-200 hover:border-neutral-400"}">
+        Sin etiqueta
+      </button>
+    `;
+  }
+
+  function renderCategorySpecificSectionHTML(cfg, d) {
+    const activeSizes = Array.isArray(d.sizes) ? d.sizes : [];
+    const customSizes = activeSizes.filter(s => !cfg.sizePresets.includes(s));
+    const allChipSizes = [...cfg.sizePresets, ...customSizes];
+
+    if (cfg.supportsSizes) {
+      return `
+        <div>
+          <h4 class="text-xs font-black uppercase tracking-wider text-neutral-900">4. ${cfg.sizeTitle}</h4>
+          <p class="text-[11px] text-neutral-500">${cfg.sizeHelper}</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          ${allChipSizes.map(sz => {
+            const active = activeSizes.includes(sz);
+            return `
+              <button
+                type="button"
+                onclick="toggleAdminDraftSize('${escapeHTML(sz)}')"
+                class="px-3 py-1.5 rounded-xl text-xs font-bold border ${active
+                  ? "bg-black text-white border-black shadow-xs"
+                  : "bg-white text-neutral-700 border-neutral-300 hover:border-black"}"
+              >
+                ${escapeHTML(sz)}
+              </button>
+            `;
+          }).join("")}
+        </div>
+        <div class="flex items-center gap-2 pt-1">
+          <input id="adm-custom-size-input" type="text" placeholder="${cfg.slug === "perfumes" ? "Ej. 200 ml" : cfg.slug === "ropa" ? "Ej. XXXL" : "Ej. US 12 (45)"}" onkeydown="if(event.key==='Enter'){event.preventDefault(); addAdminDraftCustomSize();}" class="flex-1 px-3 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+          <button type="button" onclick="addAdminDraftCustomSize()" class="px-3.5 py-2 rounded-xl border border-neutral-300 hover:border-black text-xs font-bold text-neutral-800 bg-neutral-50 hover:bg-white">+ Agregar</button>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Subtítulo corto (opcional)</label>
+          <input id="adm-prod-subtitle" type="text" value="${escapeHTML(d.subtitle)}" oninput="syncAdminDraftField('subtitle', this.value)" placeholder="${escapeHTML(cfg.subtitlePlaceholder)}" class="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+        </div>
+      `;
+    }
+
+    return `
+      <div class="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-neutral-50 border border-neutral-200">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-black text-white flex items-center justify-center flex-shrink-0">
+            <i data-lucide="droplets" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <span class="text-xs font-black text-neutral-900 block">Apartado Cremas · Sin Tallas</span>
+            <span class="text-[11px] text-neutral-500">Esta categoría se vende de forma directa sin selector de tallas.</span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Activos / Beneficio clave (Subtítulo)</label>
+        <input id="adm-prod-subtitle" type="text" value="${escapeHTML(d.subtitle)}" oninput="syncAdminDraftField('subtitle', this.value)" placeholder="${escapeHTML(cfg.subtitlePlaceholder)}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
+      </div>
+    `;
+  }
+
+  function renderPreviewSizeRowHTML(cfg, activeSizes) {
+    return `
+      <span class="text-[10px] text-neutral-400 font-medium">${cfg.supportsSizes ? `${activeSizes.length} ${cfg.slug === "perfumes" ? "presentaciones" : "tallas"}` : "Sin talla · Venta directa"}</span>
+      ${cfg.supportsSizes && activeSizes[0]
+        ? `<span class="text-[10px] font-bold bg-neutral-100 text-neutral-700 px-2 py-0.5 rounded">${escapeHTML(activeSizes[0])}</span>`
+        : ""
+      }
+    `;
+  }
+
+  function renderMediaSectionInnerHTML(d) {
+    return `
+      <div class="flex items-center justify-between">
+        <div>
+          <h4 class="text-xs font-black uppercase tracking-wider text-neutral-900">1. Imágenes del Producto</h4>
+          <p class="text-[11px] text-neutral-500">Toca el botón <strong>+</strong> para elegir desde tu galería, cámara o computadora.</p>
+        </div>
+        ${d.image && d.hoverImage ? `
+          <button type="button" onclick="swapProductDraftImages()" class="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-700 hover:text-black border border-neutral-200 rounded-lg px-2.5 py-1 hover:bg-neutral-50">
+            <i data-lucide="arrow-left-right" class="w-3 h-3"></i>
+            <span>Intercambiar</span>
+          </button>
+        ` : ""}
+      </div>
+      <div class="grid grid-cols-2 gap-3.5">
+        ${renderImageUploadSlot("image", "Imagen Principal", true, d.image)}
+        ${renderImageUploadSlot("hoverImage", "Imagen Secundaria", false, d.hoverImage)}
+      </div>
+    `;
+  }
+
+  function updateAdminCategorySectionsInPlace() {
+    const d = state.productDraft;
+    if (!d) return;
+    const cfg = getCategoryConfig(d.category);
+    const activeSizes = Array.isArray(d.sizes) ? d.sizes : [];
+    const isEditing = Boolean(state.editingProductId);
+
+    document.querySelectorAll(".adm-cat-tab-btn").forEach(btn => {
+      const catSlug = btn.getAttribute("data-cat-slug");
+      const isSel = catSlug === cfg.slug;
+      btn.classList.toggle("bg-[#111111]", isSel);
+      btn.classList.toggle("text-white", isSel);
+      btn.classList.toggle("shadow-sm", isSel);
+      btn.classList.toggle("text-neutral-600", !isSel);
+      btn.classList.toggle("hover:text-black", !isSel);
+      btn.classList.toggle("hover:bg-white/70", !isSel);
+    });
+
+    const titleEl = document.getElementById("adm-modal-title");
+    if (titleEl) titleEl.textContent = isEditing ? `Editar: ${d.name || "Producto"}` : `Publicar en ${cfg.label}`;
+
+    const nameInput = document.getElementById("adm-prod-name");
+    if (nameInput) nameInput.placeholder = cfg.namePlaceholder;
+
+    const brandInput = document.getElementById("adm-prod-brand");
+    if (brandInput && brandInput.value !== d.brand) brandInput.value = d.brand;
+
+    const skuInput = document.getElementById("adm-prod-sku");
+    if (skuInput) skuInput.placeholder = `${cfg.skuPrefix}-001`;
+
+    const subInput = document.getElementById("adm-prod-subcategory");
+    if (subInput) {
+      subInput.value = d.subCategory;
+      subInput.placeholder = cfg.defaultSubCategory;
+    }
+
+    const subChipsEl = document.getElementById("adm-subcategory-chips");
+    if (subChipsEl) subChipsEl.innerHTML = renderSubCategoryChipsHTML(cfg, d.subCategory);
+
+    const badgeInput = document.getElementById("adm-prod-badge");
+    if (badgeInput && badgeInput.value !== d.badge) badgeInput.value = d.badge;
+
+    const badgeChipsEl = document.getElementById("adm-badge-chips");
+    if (badgeChipsEl) badgeChipsEl.innerHTML = renderBadgeChipsHTML(cfg, d.badge);
+
+    const specSectionEl = document.getElementById("adm-category-specific-section");
+    if (specSectionEl) specSectionEl.innerHTML = renderCategorySpecificSectionHTML(cfg, d);
+
+    const prevCatPill = document.getElementById("adm-prev-cat-pill");
+    if (prevCatPill) prevCatPill.textContent = cfg.label;
+
+    const prevSizeRow = document.getElementById("adm-prev-size-row");
+    if (prevSizeRow) prevSizeRow.innerHTML = renderPreviewSizeRowHTML(cfg, activeSizes);
+
+    const footerCatInfo = document.getElementById("adm-footer-cat-info");
+    if (footerCatInfo) {
+      footerCatInfo.innerHTML = `Categoría activa: <strong class="text-black">${cfg.label}</strong>${cfg.supportsSizes ? ` · ${activeSizes.length} opciones` : " · Sin tallas"}`;
+    }
+
+    const footerSubmitBtn = document.getElementById("adm-footer-submit-btn");
+    if (footerSubmitBtn) {
+      footerSubmitBtn.textContent = isEditing ? "Guardar Cambios" : `Publicar en ${cfg.label}`;
+    }
+
+    updateAdminPreviewDOM();
+    initIcons();
+  }
+
+  function updateAdminMediaInPlace() {
+    const d = state.productDraft;
+    if (!d) return;
+    const mediaSectionEl = document.getElementById("adm-media-section");
+    if (mediaSectionEl) mediaSectionEl.innerHTML = renderMediaSectionInnerHTML(d);
+
+    const prevImgBox = document.getElementById("adm-prev-img-slot");
+    if (prevImgBox) {
+      prevImgBox.innerHTML = d.image
+        ? `<img src="${escapeHTML(d.image)}" alt="Vista previa" class="w-full h-full object-cover object-center" />`
+        : `<div class="flex flex-col items-center text-neutral-400"><i data-lucide="image" class="w-8 h-8 mb-1.5"></i><span class="text-[11px] font-medium">Sin imagen aún</span></div>`;
+    }
+
+    const prevHoverNote = document.getElementById("adm-prev-hover-note");
+    if (prevHoverNote) {
+      if (d.hoverImage) {
+        prevHoverNote.innerHTML = `
+          <div class="max-w-xs mx-auto w-full flex items-center gap-2.5 bg-white border border-neutral-200 rounded-xl p-2">
+            <img src="${escapeHTML(d.hoverImage)}" alt="Hover preview" class="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
+            <span class="text-[11px] text-neutral-600 font-medium">Imagen alternativa activa al pasar el cursor</span>
+          </div>
+        `;
+      } else {
+        prevHoverNote.innerHTML = "";
+      }
+    }
+
+    initIcons();
+  }
+
   function refreshAdminModalOnly() {
     const modalRoot = document.getElementById("admin-product-modal-root");
     if (modalRoot) {
@@ -3103,8 +3310,7 @@ document.addEventListener("DOMContentLoaded", () => {
     state.productImageBusySlot = null;
     state.showProductForm = true;
     state.adminTab = "catalog";
-    renderAdminDashboard();
-    initIcons();
+    refreshAdminModalOnly();
   };
 
   window.closeAdminProductForm = function() {
@@ -3112,8 +3318,7 @@ document.addEventListener("DOMContentLoaded", () => {
     state.editingProductId = null;
     state.productDraft = null;
     state.productImageBusySlot = null;
-    renderAdminDashboard();
-    initIcons();
+    refreshAdminModalOnly();
   };
 
   window.setAdminDraftCategory = function(categoryLabel) {
@@ -3141,7 +3346,7 @@ document.addEventListener("DOMContentLoaded", () => {
           : "Jeydixon";
     }
 
-    refreshAdminModalOnly();
+    updateAdminCategorySectionsInPlace();
   };
 
   window.syncAdminDraftField = function(field, value) {
@@ -3164,13 +3369,13 @@ document.addEventListener("DOMContentLoaded", () => {
   window.selectAdminDraftSubCategory = function(subCat) {
     if (!state.productDraft) return;
     state.productDraft.subCategory = subCat;
-    refreshAdminModalOnly();
+    updateAdminCategorySectionsInPlace();
   };
 
   window.selectAdminDraftBadge = function(badgeText) {
     if (!state.productDraft) return;
     state.productDraft.badge = badgeText;
-    refreshAdminModalOnly();
+    updateAdminCategorySectionsInPlace();
   };
 
   window.toggleAdminDraftSize = function(sizeLabel) {
@@ -3187,7 +3392,7 @@ document.addEventListener("DOMContentLoaded", () => {
       current.push(sizeLabel);
     }
     state.productDraft.sizes = current;
-    refreshAdminModalOnly();
+    updateAdminCategorySectionsInPlace();
   };
 
   window.addAdminDraftCustomSize = function() {
@@ -3198,7 +3403,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const current = Array.isArray(state.productDraft.sizes) ? [...state.productDraft.sizes] : [];
     if (!current.includes(val)) current.push(val);
     state.productDraft.sizes = current;
-    refreshAdminModalOnly();
+    updateAdminCategorySectionsInPlace();
   };
 
   window.triggerProductImagePicker = function(slot) {
@@ -3210,7 +3415,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const file = inputEl && inputEl.files && inputEl.files[0];
     if (!file || !state.productDraft) return;
     state.productImageBusySlot = slot;
-    refreshAdminModalOnly();
+    updateAdminMediaInPlace();
     try {
       const dataUrl = await compressProductImageFile(file);
       state.productDraft[slot] = dataUrl;
@@ -3219,7 +3424,7 @@ document.addEventListener("DOMContentLoaded", () => {
       showToast(err.message || "No se pudo procesar la imagen.");
     } finally {
       state.productImageBusySlot = null;
-      refreshAdminModalOnly();
+      updateAdminMediaInPlace();
     }
   };
 
@@ -3228,7 +3433,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
     if (!file || !state.productDraft) return;
     state.productImageBusySlot = slot;
-    refreshAdminModalOnly();
+    updateAdminMediaInPlace();
     try {
       const dataUrl = await compressProductImageFile(file);
       state.productDraft[slot] = dataUrl;
@@ -3237,14 +3442,14 @@ document.addEventListener("DOMContentLoaded", () => {
       showToast(err.message || "No se pudo procesar la imagen.");
     } finally {
       state.productImageBusySlot = null;
-      refreshAdminModalOnly();
+      updateAdminMediaInPlace();
     }
   };
 
   window.removeProductDraftImage = function(slot) {
     if (!state.productDraft) return;
     state.productDraft[slot] = "";
-    refreshAdminModalOnly();
+    updateAdminMediaInPlace();
   };
 
   window.swapProductDraftImages = function() {
@@ -3252,7 +3457,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const tmp = state.productDraft.image;
     state.productDraft.image = state.productDraft.hoverImage;
     state.productDraft.hoverImage = tmp;
-    refreshAdminModalOnly();
+    updateAdminMediaInPlace();
   };
 
   window.submitAdminProductForm = async function(e) {
@@ -3662,7 +3867,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // Evitar re-render si el administrador está escribiendo en el formulario de productos o promociones
     const activeEl = document.activeElement;
     const isTypingInForm = activeEl && ["INPUT", "TEXTAREA", "SELECT"].includes(activeEl.tagName) && document.getElementById("admin-dashboard-root")?.contains(activeEl);
-    if (!isTypingInForm) {
+    if (!isTypingInForm && !state.showProductForm) {
       renderAdminDashboard();
       initIcons();
     }
@@ -3891,11 +4096,9 @@ document.addEventListener("DOMContentLoaded", () => {
       ? Math.round(((origNum - priceNum) / origNum) * 100)
       : 0;
     const activeSizes = Array.isArray(d.sizes) ? d.sizes : [];
-    const customSizes = activeSizes.filter(s => !cfg.sizePresets.includes(s));
-    const allChipSizes = [...cfg.sizePresets, ...customSizes];
 
     return `
-      <div class="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fadeIn" onclick="if(event.target === this) closeAdminProductForm()">
+      <div class="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="if(event.target === this) closeAdminProductForm()">
         <form onsubmit="submitAdminProductForm(event)" class="bg-white w-full max-w-5xl rounded-t-3xl sm:rounded-3xl shadow-2xl border border-neutral-200 overflow-hidden flex flex-col max-h-[94vh]">
           <!-- Cabecera Minimalista + Selector de Categoría -->
           <div class="px-5 sm:px-7 py-4 border-b border-neutral-200 bg-white flex flex-col gap-3.5 flex-shrink-0">
@@ -3904,24 +4107,25 @@ document.addEventListener("DOMContentLoaded", () => {
                 <span class="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-400 block">
                   ${isEditing ? "Edición de Catálogo" : "Nuevo Lanzamiento"}
                 </span>
-                <h3 class="font-heading font-black text-lg sm:text-xl text-neutral-900 leading-tight mt-0.5">
+                <h3 id="adm-modal-title" class="font-heading font-black text-lg sm:text-xl text-neutral-900 leading-tight mt-0.5">
                   ${isEditing ? `Editar: ${escapeHTML(d.name || "Producto")}` : `Publicar en ${cfg.label}`}
                 </h3>
               </div>
-              <button type="button" onclick="closeAdminProductForm()" class="w-9 h-9 rounded-full border border-neutral-200 hover:border-black hover:bg-neutral-100 flex items-center justify-center text-neutral-700 transition" aria-label="Cerrar editor">
+              <button type="button" onclick="closeAdminProductForm()" class="w-9 h-9 rounded-full border border-neutral-200 hover:border-black hover:bg-neutral-100 flex items-center justify-center text-neutral-700" aria-label="Cerrar editor">
                 <i data-lucide="x" class="w-4 h-4"></i>
               </button>
             </div>
 
-            <!-- Pestañas de Categoría (Apartados independientes) -->
+            <!-- Pestañas de Categoría (Apartados independientes sin parpadeo) -->
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1 rounded-2xl bg-neutral-100 border border-neutral-200/80">
               ${Object.values(STORE_CATEGORY_CONFIG).map(cat => {
                 const isSel = cat.slug === cfg.slug;
                 return `
                   <button
                     type="button"
+                    data-cat-slug="${cat.slug}"
                     onclick="setAdminDraftCategory('${cat.label}')"
-                    class="flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all ${isSel
+                    class="adm-cat-tab-btn flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold ${isSel
                       ? "bg-[#111111] text-white shadow-sm"
                       : "text-neutral-600 hover:text-black hover:bg-white/70"}"
                   >
@@ -3939,23 +4143,8 @@ document.addEventListener("DOMContentLoaded", () => {
             <div class="lg:col-span-7 p-5 sm:p-7 space-y-6">
               
               <!-- Bloque 1: Multimedia desde dispositivo (+) -->
-              <section class="space-y-2.5">
-                <div class="flex items-center justify-between">
-                  <div>
-                    <h4 class="text-xs font-black uppercase tracking-wider text-neutral-900">1. Imágenes del Producto</h4>
-                    <p class="text-[11px] text-neutral-500">Toca el botón <strong>+</strong> para elegir desde tu galería, cámara o computadora.</p>
-                  </div>
-                  ${d.image && d.hoverImage ? `
-                    <button type="button" onclick="swapProductDraftImages()" class="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-700 hover:text-black border border-neutral-200 rounded-lg px-2.5 py-1 hover:bg-neutral-50 transition">
-                      <i data-lucide="arrow-left-right" class="w-3 h-3"></i>
-                      <span>Intercambiar</span>
-                    </button>
-                  ` : ""}
-                </div>
-                <div class="grid grid-cols-2 gap-3.5">
-                  ${renderImageUploadSlot("image", "Imagen Principal", true, d.image)}
-                  ${renderImageUploadSlot("hoverImage", "Imagen Secundaria", false, d.hoverImage)}
-                </div>
+              <section id="adm-media-section" class="space-y-2.5">
+                ${renderMediaSectionInnerHTML(d)}
               </section>
 
               <!-- Bloque 2: Información General -->
@@ -3964,30 +4153,26 @@ document.addEventListener("DOMContentLoaded", () => {
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div class="sm:col-span-2">
                     <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Nombre del producto *</label>
-                    <input id="adm-prod-name" type="text" required value="${escapeHTML(d.name)}" oninput="syncAdminDraftField('name', this.value)" placeholder="${escapeHTML(cfg.namePlaceholder)}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs sm:text-sm font-bold text-neutral-900 bg-white focus:outline-none focus:border-black transition" />
+                    <input id="adm-prod-name" type="text" required value="${escapeHTML(d.name)}" oninput="syncAdminDraftField('name', this.value)" placeholder="${escapeHTML(cfg.namePlaceholder)}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs sm:text-sm font-bold text-neutral-900 bg-white focus:outline-none focus:border-black" />
                   </div>
                   <div>
                     <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Marca</label>
-                    <input id="adm-prod-brand" type="text" value="${escapeHTML(d.brand)}" oninput="syncAdminDraftField('brand', this.value)" placeholder="Jeydixon" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-semibold bg-white focus:outline-none focus:border-black transition" />
+                    <input id="adm-prod-brand" type="text" value="${escapeHTML(d.brand)}" oninput="syncAdminDraftField('brand', this.value)" placeholder="Jeydixon" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-semibold bg-white focus:outline-none focus:border-black" />
                   </div>
                   <div>
                     <div class="flex items-center justify-between mb-1">
                       <label class="text-[11px] font-bold uppercase tracking-wider text-neutral-600">SKU</label>
                       <button type="button" onclick="generateAdminDraftSku()" class="text-[10px] font-bold text-neutral-500 hover:text-black underline">Generar SKU</button>
                     </div>
-                    <input id="adm-prod-sku" type="text" required value="${escapeHTML(d.sku)}" oninput="syncAdminDraftField('sku', this.value)" placeholder="${cfg.skuPrefix}-001" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-mono font-bold uppercase bg-white focus:outline-none focus:border-black transition" />
+                    <input id="adm-prod-sku" type="text" required value="${escapeHTML(d.sku)}" oninput="syncAdminDraftField('sku', this.value)" placeholder="${cfg.skuPrefix}-001" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs font-mono font-bold uppercase bg-white focus:outline-none focus:border-black" />
                   </div>
                 </div>
 
                 <!-- Subcategoría / Línea por categoría -->
                 <div>
-                  <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1.5">Tipo / Línea en ${cfg.label}</label>
-                  <div class="flex flex-wrap gap-1.5 mb-2">
-                    ${cfg.subCategories.map(sc => `
-                      <button type="button" onclick="selectAdminDraftSubCategory('${escapeHTML(sc)}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${d.subCategory === sc ? "bg-black text-white border-black" : "bg-white text-neutral-700 border-neutral-200 hover:border-neutral-400"}">
-                        ${escapeHTML(sc)}
-                      </button>
-                    `).join("")}
+                  <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1.5">Tipo / Línea</label>
+                  <div id="adm-subcategory-chips" class="flex flex-wrap gap-1.5 mb-2">
+                    ${renderSubCategoryChipsHTML(cfg, d.subCategory)}
                   </div>
                   <input id="adm-prod-subcategory" type="text" value="${escapeHTML(d.subCategory)}" oninput="syncAdminDraftField('subCategory', this.value)" placeholder="${escapeHTML(cfg.defaultSubCategory)}" class="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
                 </div>
@@ -3995,15 +4180,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 <!-- Etiqueta / Badge -->
                 <div>
                   <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1.5">Etiqueta destacada</label>
-                  <div class="flex flex-wrap gap-1.5 mb-2">
-                    ${cfg.badgeOptions.map(bg => `
-                      <button type="button" onclick="selectAdminDraftBadge('${escapeHTML(bg)}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${d.badge === bg ? "bg-black text-white border-black" : "bg-white text-neutral-700 border-neutral-200 hover:border-neutral-400"}">
-                        ${escapeHTML(bg)}
-                      </button>
-                    `).join("")}
-                    <button type="button" onclick="selectAdminDraftBadge('')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${!d.badge ? "bg-black text-white border-black" : "bg-white text-neutral-500 border-neutral-200 hover:border-neutral-400"}">
-                      Sin etiqueta
-                    </button>
+                  <div id="adm-badge-chips" class="flex flex-wrap gap-1.5 mb-2">
+                    ${renderBadgeChipsHTML(cfg, d.badge)}
                   </div>
                   <input id="adm-prod-badge" type="text" value="${escapeHTML(d.badge)}" oninput="syncAdminDraftField('badge', this.value)" placeholder="Ej. Nuevo (opcional)" class="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
                 </div>
@@ -4029,53 +4207,8 @@ document.addEventListener("DOMContentLoaded", () => {
               </section>
 
               <!-- Bloque 4: Apartado Específico de la Categoría -->
-              <section class="pt-5 border-t border-neutral-100 space-y-3">
-                ${cfg.supportsSizes ? `
-                  <div>
-                    <h4 class="text-xs font-black uppercase tracking-wider text-neutral-900">4. ${cfg.sizeTitle}</h4>
-                    <p class="text-[11px] text-neutral-500">${cfg.sizeHelper}</p>
-                  </div>
-                  <div class="flex flex-wrap gap-2">
-                    ${allChipSizes.map(sz => {
-                      const active = activeSizes.includes(sz);
-                      return `
-                        <button
-                          type="button"
-                          onclick="toggleAdminDraftSize('${escapeHTML(sz)}')"
-                          class="px-3 py-1.5 rounded-xl text-xs font-bold border transition ${active
-                            ? "bg-black text-white border-black shadow-xs"
-                            : "bg-white text-neutral-700 border-neutral-300 hover:border-black"}"
-                        >
-                          ${escapeHTML(sz)}
-                        </button>
-                      `;
-                    }).join("")}
-                  </div>
-                  <div class="flex items-center gap-2 pt-1">
-                    <input id="adm-custom-size-input" type="text" placeholder="${cfg.slug === "perfumes" ? "Ej. 200 ml" : cfg.slug === "ropa" ? "Ej. XXXL" : "Ej. US 12 (45)"}" onkeydown="if(event.key==='Enter'){event.preventDefault(); addAdminDraftCustomSize();}" class="flex-1 px-3 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
-                    <button type="button" onclick="addAdminDraftCustomSize()" class="px-3.5 py-2 rounded-xl border border-neutral-300 hover:border-black text-xs font-bold text-neutral-800 bg-neutral-50 hover:bg-white transition">+ Agregar</button>
-                  </div>
-                  <div>
-                    <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Subtítulo corto (opcional)</label>
-                    <input id="adm-prod-subtitle" type="text" value="${escapeHTML(d.subtitle)}" oninput="syncAdminDraftField('subtitle', this.value)" placeholder="${escapeHTML(cfg.subtitlePlaceholder)}" class="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
-                  </div>
-                ` : `
-                  <div class="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-neutral-50 border border-neutral-200">
-                    <div class="flex items-center gap-2.5">
-                      <div class="w-8 h-8 rounded-xl bg-black text-white flex items-center justify-center flex-shrink-0">
-                        <i data-lucide="droplets" class="w-4 h-4"></i>
-                      </div>
-                      <div>
-                        <span class="text-xs font-black text-neutral-900 block">Apartado Cremas · Sin Tallas</span>
-                        <span class="text-[11px] text-neutral-500">Esta categoría se vende de forma directa sin selector de tallas.</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div>
-                    <label class="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Activos / Beneficio clave (Subtítulo)</label>
-                    <input id="adm-prod-subtitle" type="text" value="${escapeHTML(d.subtitle)}" oninput="syncAdminDraftField('subtitle', this.value)" placeholder="${escapeHTML(cfg.subtitlePlaceholder)}" class="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-black" />
-                  </div>
-                `}
+              <section id="adm-category-specific-section" class="pt-5 border-t border-neutral-100 space-y-3">
+                ${renderCategorySpecificSectionHTML(cfg, d)}
               </section>
 
               <!-- Bloque 5: Descripción -->
@@ -4091,15 +4224,17 @@ document.addEventListener("DOMContentLoaded", () => {
               <div class="sticky top-6 space-y-4">
                 <div class="flex items-center justify-between">
                   <span class="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-400">Vista Previa en Tienda</span>
-                  <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-neutral-200 text-neutral-700">${cfg.label}</span>
+                  <span id="adm-prev-cat-pill" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-neutral-200 text-neutral-700">${cfg.label}</span>
                 </div>
 
                 <div class="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm max-w-xs mx-auto w-full">
                   <div class="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-100 flex items-center justify-center">
-                    ${d.image
-                      ? `<img src="${escapeHTML(d.image)}" alt="Vista previa" class="w-full h-full object-cover object-center" />`
-                      : `<div class="flex flex-col items-center text-neutral-400"><i data-lucide="image" class="w-8 h-8 mb-1.5"></i><span class="text-[11px] font-medium">Sin imagen aún</span></div>`
-                    }
+                    <div id="adm-prev-img-slot" class="w-full h-full flex items-center justify-center">
+                      ${d.image
+                        ? `<img src="${escapeHTML(d.image)}" alt="Vista previa" class="w-full h-full object-cover object-center" />`
+                        : `<div class="flex flex-col items-center text-neutral-400"><i data-lucide="image" class="w-8 h-8 mb-1.5"></i><span class="text-[11px] font-medium">Sin imagen aún</span></div>`
+                      }
+                    </div>
                     <span id="adm-prev-badge" class="${d.badge ? "" : "hidden"} absolute top-2.5 left-2.5 bg-black text-white text-[10px] font-black px-2.5 py-0.5 rounded uppercase tracking-wider">
                       ${escapeHTML(d.badge || "")}
                     </span>
@@ -4116,12 +4251,8 @@ document.addEventListener("DOMContentLoaded", () => {
                       ${escapeHTML(d.subtitle || cfg.subtitlePlaceholder.replace(/^Ej\.\s*/i, ""))}
                     </p>
 
-                    <div class="mt-2.5 pt-2 border-t border-neutral-100 flex items-center justify-between">
-                      <span class="text-[10px] text-neutral-400 font-medium">${cfg.supportsSizes ? `${activeSizes.length} ${cfg.slug === "perfumes" ? "presentaciones" : "tallas"}` : "Sin talla · Venta directa"}</span>
-                      ${cfg.supportsSizes && activeSizes[0]
-                        ? `<span class="text-[10px] font-bold bg-neutral-100 text-neutral-700 px-2 py-0.5 rounded">${escapeHTML(activeSizes[0])}</span>`
-                        : ""
-                      }
+                    <div id="adm-prev-size-row" class="mt-2.5 pt-2 border-t border-neutral-100 flex items-center justify-between">
+                      ${renderPreviewSizeRowHTML(cfg, activeSizes)}
                     </div>
 
                     <div class="mt-3 pt-2.5 border-t border-neutral-100 flex items-baseline justify-between gap-2">
@@ -4143,26 +4274,28 @@ document.addEventListener("DOMContentLoaded", () => {
                   </div>
                 </div>
 
-                ${d.hoverImage ? `
-                  <div class="max-w-xs mx-auto w-full flex items-center gap-2.5 bg-white border border-neutral-200 rounded-xl p-2">
-                    <img src="${escapeHTML(d.hoverImage)}" alt="Hover preview" class="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
-                    <span class="text-[11px] text-neutral-600 font-medium">Imagen alternativa activa al pasar el cursor</span>
-                  </div>
-                ` : ""}
+                <div id="adm-prev-hover-note">
+                  ${d.hoverImage ? `
+                    <div class="max-w-xs mx-auto w-full flex items-center gap-2.5 bg-white border border-neutral-200 rounded-xl p-2">
+                      <img src="${escapeHTML(d.hoverImage)}" alt="Hover preview" class="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
+                      <span class="text-[11px] text-neutral-600 font-medium">Imagen alternativa activa al pasar el cursor</span>
+                    </div>
+                  ` : ""}
+                </div>
               </div>
             </div>
           </div>
 
           <!-- Footer Sticky de Acción -->
           <div class="px-5 sm:px-7 py-3.5 bg-white border-t border-neutral-200 flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
-            <span class="text-[11px] text-neutral-500 hidden sm:inline">
+            <span id="adm-footer-cat-info" class="text-[11px] text-neutral-500 hidden sm:inline">
               Categoría activa: <strong class="text-black">${cfg.label}</strong>${cfg.supportsSizes ? ` · ${activeSizes.length} opciones` : " · Sin tallas"}
             </span>
             <div class="flex items-center gap-2.5 ml-auto w-full sm:w-auto justify-end">
-              <button type="button" onclick="closeAdminProductForm()" class="px-4 py-2.5 rounded-full border border-neutral-300 text-xs font-bold text-neutral-700 hover:border-black hover:text-black transition">
+              <button type="button" onclick="closeAdminProductForm()" class="px-4 py-2.5 rounded-full border border-neutral-300 text-xs font-bold text-neutral-700 hover:border-black hover:text-black">
                 Cancelar
               </button>
-              <button type="submit" class="btn-jeydixon-black py-2.5 px-6 text-xs uppercase tracking-wider font-black">
+              <button id="adm-footer-submit-btn" type="submit" class="btn-jeydixon-black py-2.5 px-6 text-xs uppercase tracking-wider font-black">
                 ${isEditing ? "Guardar Cambios" : `Publicar en ${cfg.label}`}
               </button>
             </div>
@@ -4677,7 +4810,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 <h2 class="font-heading font-black text-lg text-neutral-900">Ventas por Categoría</h2>
               </div>
               <div class="space-y-3.5">
-                ${["Zapatos", "Ropa", "Perfumes"].map(cat => {
+                ${["Zapatos", "Ropa", "Perfumes", "Cremas"].map(cat => {
                   const st = categoryStats[cat] || { rev: 0, qty: 0 };
                   const pct = totalRevenuePen > 0 ? Math.round((st.rev / maxCategoryRev) * 100) : 0;
                   const share = totalRevenuePen > 0 ? Math.round((st.rev / totalRevenuePen) * 100) : 0;
