@@ -77,6 +77,9 @@ document.addEventListener("DOMContentLoaded", () => {
     adminCatalogQuery: "",
     adminDataError: "",
     adminLoading: false,
+    adminRealtimeConnected: false,
+    adminLastSyncAt: "",
+    adminSchemaMissing: false,
     promotions: [...DEFAULT_PROMOTIONS],
     storeProductsReady: true,
     storePromotionsReady: true,
@@ -1941,15 +1944,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (document.getElementById("admin-dashboard-root")) {
       await loadAdminDashboardData();
+      startAdminRealtimeSync();
       renderAdminDashboard();
       initIcons();
     }
     if (document.getElementById("jeyclub-member-box")) {
       renderJeyClubPage();
-      initIcons();
-    }
-    if (document.getElementById("admin-dashboard-root")) {
-      renderAdminDashboard();
       initIcons();
     }
     if (state.detailProductId) {
@@ -2996,8 +2996,9 @@ document.addEventListener("DOMContentLoaded", () => {
         sb.from("profiles").select("*").order("created_at", { ascending: false })
       ]);
 
+      const errors = [];
       if (ordersRes.error) {
-        state.adminDataError = ordersRes.error.message || "Error consultando pedidos en Supabase.";
+        errors.push(`Pedidos: ${ordersRes.error.message}`);
       } else {
         const itemsByOrder = {};
         (itemsRes.data || []).forEach(it => {
@@ -3010,13 +3011,128 @@ document.addEventListener("DOMContentLoaded", () => {
         }));
       }
 
-      if (!profilesRes.error) {
+      if (profilesRes.error) {
+        errors.push(`Usuarios: ${profilesRes.error.message}`);
+      } else {
         state.adminProfiles = profilesRes.data || [];
       }
+
+      if (errors.length > 0) {
+        state.adminDataError = errors.join(" · ");
+      }
+      state.adminSchemaMissing = !state.storeProductsReady || !state.storePromotionsReady || errors.length > 0;
+      state.adminLastSyncAt = new Date().toLocaleTimeString("es-PE");
     } catch (err) {
       state.adminDataError = err.message || "No se pudo cargar la información administrativa.";
     } finally {
       state.adminLoading = false;
+    }
+  }
+
+  let adminRealtimeChannel = null;
+  let adminPollTimer = null;
+  let adminSilentRefreshTimer = null;
+  let adminVisibilityHooked = false;
+
+  async function silentRefreshAdminDashboard(toastMessage = "") {
+    if (!isCurrentUserAdmin() || !document.getElementById("admin-dashboard-root")) return;
+    const prevOrdersCount = state.adminOrders.length;
+    const prevUsersCount = state.adminProfiles.length;
+    await loadAdminDashboardData();
+    // Evitar re-render si el administrador está escribiendo en el formulario de productos o promociones
+    const activeEl = document.activeElement;
+    const isTypingInForm = activeEl && ["INPUT", "TEXTAREA", "SELECT"].includes(activeEl.tagName) && document.getElementById("admin-dashboard-root")?.contains(activeEl);
+    if (!isTypingInForm) {
+      renderAdminDashboard();
+      initIcons();
+    }
+    if (toastMessage) {
+      showToast(toastMessage);
+    } else if (state.adminOrders.length > prevOrdersCount) {
+      showToast(`🛍️ Nuevo pedido recibido (${state.adminOrders.length} total).`);
+    } else if (state.adminProfiles.length > prevUsersCount) {
+      showToast(`👤 Nuevo usuario registrado (${state.adminProfiles.length} total).`);
+    }
+  }
+
+  function scheduleSilentAdminRefresh(toastMessage = "") {
+    if (adminSilentRefreshTimer) clearTimeout(adminSilentRefreshTimer);
+    adminSilentRefreshTimer = setTimeout(() => {
+      silentRefreshAdminDashboard(toastMessage);
+    }, 350);
+  }
+
+  function stopAdminRealtimeSync() {
+    if (adminPollTimer) {
+      clearInterval(adminPollTimer);
+      adminPollTimer = null;
+    }
+    if (adminSilentRefreshTimer) {
+      clearTimeout(adminSilentRefreshTimer);
+      adminSilentRefreshTimer = null;
+    }
+    if (adminRealtimeChannel && sb) {
+      try {
+        sb.removeChannel(adminRealtimeChannel);
+      } catch (_) {}
+      adminRealtimeChannel = null;
+    }
+    state.adminRealtimeConnected = false;
+  }
+
+  function startAdminRealtimeSync() {
+    if (!sb || !isCurrentUserAdmin() || !document.getElementById("admin-dashboard-root")) return;
+    stopAdminRealtimeSync();
+
+    // 1. Suscripción en Tiempo Real vía Supabase Realtime (WebSockets)
+    if (typeof sb.channel === "function") {
+      adminRealtimeChannel = sb
+        .channel("jeydixon-admin-live-sync")
+        .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, (payload) => {
+          const msg = payload.eventType === "INSERT" ? "👤 Nuevo usuario registrado en tiempo real." : "";
+          scheduleSilentAdminRefresh(msg);
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, (payload) => {
+          const msg = payload.eventType === "INSERT" ? "🛍️ ¡Nuevo pedido recibido en tiempo real!" : "";
+          scheduleSilentAdminRefresh(msg);
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "order_items" }, () => {
+          scheduleSilentAdminRefresh();
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "store_products" }, () => {
+          loadStoreCatalog().then(() => scheduleSilentAdminRefresh());
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "store_promotions" }, () => {
+          loadStorePromotions().then(() => scheduleSilentAdminRefresh());
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "store_settings" }, () => {
+          loadStoreSettings().then(() => scheduleSilentAdminRefresh());
+        })
+        .subscribe((status) => {
+          state.adminRealtimeConnected = status === "SUBSCRIBED";
+          const badge = document.getElementById("admin-live-status-badge");
+          if (badge) {
+            badge.innerHTML = state.adminRealtimeConnected
+              ? '<span class="w-2 h-2 rounded-full bg-green-400 animate-pulse"></span><span>Tiempo Real Activo</span>'
+              : '<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span><span>Auto-Sync 12s</span>';
+          }
+        });
+    }
+
+    // 2. Respaldo automático cada 12 segundos + al volver a enfocar la pestaña
+    adminPollTimer = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        silentRefreshAdminDashboard();
+      }
+    }, 12000);
+
+    if (!adminVisibilityHooked) {
+      adminVisibilityHooked = true;
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && isCurrentUserAdmin() && document.getElementById("admin-dashboard-root")) {
+          silentRefreshAdminDashboard();
+        }
+      });
     }
   }
 
@@ -3262,6 +3378,11 @@ document.addEventListener("DOMContentLoaded", () => {
             <div class="flex flex-wrap items-center gap-2 mb-2">
               <span class="text-[10px] font-black uppercase tracking-widest bg-[#c5a059] text-black px-3 py-0.5 rounded-full">Administrador Principal Verificado</span>
               <span class="text-[11px] font-mono text-neutral-300">${escapeHTML(state.user.email)}</span>
+              <span id="admin-live-status-badge" class="inline-flex items-center gap-1.5 text-[10px] font-bold bg-neutral-800 text-neutral-200 px-2.5 py-0.5 rounded-full border border-neutral-700">
+                <span class="w-2 h-2 rounded-full ${state.adminRealtimeConnected ? "bg-green-400" : "bg-amber-400"} animate-pulse"></span>
+                <span>${state.adminRealtimeConnected ? "Tiempo Real Activo" : "Auto-Sync 12s"}</span>
+              </span>
+              ${state.adminLastSyncAt ? `<span class="text-[10px] text-neutral-400">Sync: ${escapeHTML(state.adminLastSyncAt)}</span>` : ""}
             </div>
             <h1 class="jeydixon-heavy text-2xl sm:text-4xl text-white">CENTRO DE CONTROL JEYDIXON</h1>
           </div>
@@ -3287,12 +3408,18 @@ document.addEventListener("DOMContentLoaded", () => {
           `).join("")}
         </div>
 
-        ${state.adminDataError ? `
-          <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 flex items-start gap-3">
-            <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5"></i>
-            <div>
-              <strong>Aviso de Supabase RLS:</strong> ${escapeHTML(state.adminDataError)} — Ejecuta la versión actualizada de <code>supabase-schema.sql</code> en tu Supabase SQL Editor para habilitar la vista global de todos los pedidos, clientes y tipo de cambio en la nube.
+        ${(state.adminDataError || state.adminSchemaMissing) ? `
+          <div class="p-4 sm:p-5 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-start gap-3">
+              <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-700 flex-shrink-0 mt-0.5"></i>
+              <div>
+                <strong class="block text-sm">Falta ejecutar el SQL actualizado en Supabase</strong>
+                <p class="mt-0.5 text-amber-900">${state.adminDataError ? escapeHTML(state.adminDataError) + " — " : ""}Para ver todas las cuentas nuevas, todos los pedidos de clientes y activar el Tiempo Real en Supabase, ejecuta el archivo <code>supabase-schema.sql</code> en el SQL Editor de tu proyecto Supabase.</p>
+              </div>
             </div>
+            <a href="https://supabase.com/dashboard/project/tjenieoepmaxhojilwzq/sql/new" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 bg-amber-900 hover:bg-black text-white text-[11px] font-bold px-4 py-2.5 rounded-xl whitespace-nowrap transition flex-shrink-0">
+              <span>Abrir Supabase SQL Editor →</span>
+            </a>
           </div>
         ` : ""}
 
@@ -5014,6 +5141,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   window.logoutUser = async function() {
+    stopAdminRealtimeSync();
     if (sb) {
       await sb.auth.signOut();
     }

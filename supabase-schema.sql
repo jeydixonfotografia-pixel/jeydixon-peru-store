@@ -520,7 +520,105 @@ update public.profiles
 set is_admin = true
 where lower(email) = 'jeydixonfotografia@gmail.com';
 
--- 11. Permisos explícitos de Data API
+-- 11. Trigger automático de registro: todo usuario nuevo en auth.users aparece al instante en public.profiles
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  meta jsonb := coalesce(new.raw_user_meta_data, '{}'::jsonb);
+  is_owner boolean := lower(coalesce(new.email, '')) = 'jeydixonfotografia@gmail.com';
+begin
+  insert into public.profiles (
+    id,
+    email,
+    full_name,
+    phone,
+    city,
+    avatar_url,
+    jeyclub_member,
+    jeyclub_points,
+    jeyclub_profile_bonus,
+    is_admin
+  )
+  values (
+    new.id,
+    coalesce(new.email, ''),
+    coalesce(meta->>'full_name', split_part(coalesce(new.email, ''), '@', 1)),
+    coalesce(meta->>'phone', ''),
+    coalesce(meta->>'city', 'Lima'),
+    coalesce(meta->>'avatar_url', ''),
+    false,
+    0,
+    false,
+    is_owner
+  )
+  on conflict (id) do update
+  set
+    email = excluded.email,
+    full_name = case when coalesce(public.profiles.full_name, '') = '' then excluded.full_name else public.profiles.full_name end,
+    updated_at = now();
+
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row
+  execute function public.handle_new_user();
+
+-- Backfill: sincronizar cualquier cuenta ya creada en auth.users que aún no tenga fila en public.profiles
+insert into public.profiles (
+  id,
+  email,
+  full_name,
+  phone,
+  city,
+  avatar_url,
+  jeyclub_member,
+  jeyclub_points,
+  jeyclub_profile_bonus,
+  is_admin,
+  created_at
+)
+select
+  u.id,
+  coalesce(u.email, ''),
+  coalesce(u.raw_user_meta_data->>'full_name', split_part(coalesce(u.email, ''), '@', 1)),
+  coalesce(u.raw_user_meta_data->>'phone', ''),
+  coalesce(u.raw_user_meta_data->>'city', 'Lima'),
+  coalesce(u.raw_user_meta_data->>'avatar_url', ''),
+  false,
+  0,
+  false,
+  lower(coalesce(u.email, '')) = 'jeydixonfotografia@gmail.com',
+  coalesce(u.created_at, now())
+from auth.users u
+on conflict (id) do nothing;
+
+-- 12. Tiempo Real (Supabase Realtime) para Dashboard Admin en vivo
+alter table public.profiles replica identity full;
+alter table public.orders replica identity full;
+alter table public.order_items replica identity full;
+
+do $$
+declare
+  tbl text;
+begin
+  foreach tbl in array array['profiles', 'orders', 'order_items', 'store_products', 'store_promotions', 'store_settings'] loop
+    begin
+      execute format('alter publication supabase_realtime add table public.%I', tbl);
+    exception when duplicate_object then
+      null;
+    end;
+  end loop;
+end $$;
+
+-- 13. Permisos explícitos de Data API
 grant usage on schema public to anon, authenticated;
 grant select on public.store_settings, public.store_products, public.store_promotions to anon, authenticated;
 grant insert, update on public.store_settings to authenticated;
