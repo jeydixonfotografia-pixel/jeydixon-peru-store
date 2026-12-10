@@ -70,6 +70,11 @@ document.addEventListener("DOMContentLoaded", () => {
     adminOrders: [],
     adminProfiles: [],
     adminOrdersFilter: "ALL",
+    adminOrdersQuery: "",
+    adminCustomersFilter: "ALL",
+    adminCustomersQuery: "",
+    adminCatalogFilter: "all",
+    adminCatalogQuery: "",
     adminDataError: "",
     adminLoading: false,
     promotions: [...DEFAULT_PROMOTIONS],
@@ -2565,6 +2570,37 @@ document.addEventListener("DOMContentLoaded", () => {
   // ========================================================
   // DASHBOARD ADMINISTRADOR INTEGRADO (ACCESO EXCLUSIVO)
   // ========================================================
+  const ORDER_FLOW_STEPS = ["Pendiente", "Aprobado", "En Preparación", "Enviado", "Entregado"];
+
+  function renderOrderTimelineHTML(status) {
+    const st = status || "Pendiente";
+    if (st === "Cancelado") {
+      return `
+        <div class="mt-2 px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-[11px] font-bold text-red-700">
+          ✕ Pedido cancelado
+        </div>
+      `;
+    }
+    const normalized = st === "En Camino" ? "Enviado" : st;
+    const activeIdx = Math.max(0, ORDER_FLOW_STEPS.indexOf(normalized));
+    return `
+      <div class="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-1">
+        ${ORDER_FLOW_STEPS.map((step, idx) => {
+          const done = idx <= activeIdx;
+          const isCurrent = idx === activeIdx;
+          return `
+            <div class="flex items-center gap-1.5 flex-1 min-w-[78px]">
+              <div class="flex-1">
+                <div class="h-1.5 rounded-full ${done ? (st === "Pendiente" ? "bg-amber-500" : "bg-emerald-600") : "bg-neutral-200"}"></div>
+                <span class="block mt-1 text-[10px] ${isCurrent ? "font-black text-neutral-900" : done ? "font-bold text-neutral-700" : "font-medium text-neutral-400"} whitespace-nowrap">${step}</span>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
   function initAdminDashboardPage() {
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get("tab");
@@ -2859,6 +2895,96 @@ document.addEventListener("DOMContentLoaded", () => {
     initIcons();
   };
 
+  window.setAdminOrdersQuery = function(q) {
+    state.adminOrdersQuery = (q || "").trim().toLowerCase();
+    renderAdminDashboard();
+    initIcons();
+    const el = document.getElementById("adm-ord-search");
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  };
+
+  window.setAdminCustomersFilter = function(filter) {
+    state.adminCustomersFilter = filter || "ALL";
+    renderAdminDashboard();
+    initIcons();
+  };
+
+  window.setAdminCustomersQuery = function(q) {
+    state.adminCustomersQuery = (q || "").trim().toLowerCase();
+    renderAdminDashboard();
+    initIcons();
+    const el = document.getElementById("adm-cust-search");
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  };
+
+  window.setAdminCatalogFilter = function(filter) {
+    state.adminCatalogFilter = filter || "all";
+    renderAdminDashboard();
+    initIcons();
+  };
+
+  window.setAdminCatalogQuery = function(q) {
+    state.adminCatalogQuery = (q || "").trim().toLowerCase();
+    renderAdminDashboard();
+    initIcons();
+    const el = document.getElementById("adm-cat-search");
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  };
+
+  function downloadAdminCSV(filename, headers, rows) {
+    const escCell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csvContent = "\uFEFF" + [
+      headers.map(escCell).join(","),
+      ...rows.map(r => r.map(escCell).join(","))
+    ].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  window.exportAdminCustomersCSV = function() {
+    if (!isCurrentUserAdmin()) return;
+    const headers = ["Nombre", "Correo", "Ciudad", "Telefono", "Suscrito_JeyClub", "Puntos_JeyClub", "Nivel", "Rol", "Fecha_Registro"];
+    const rows = state.adminProfiles.map(p => {
+      const isMem = Boolean(p.jeyclub_member);
+      const pts = isMem ? Number(p.jeyclub_points || 0) : 0;
+      const lvl = isMem ? getJeyClubStatus(pts).current.title : "No inscrito";
+      const role = (p.is_admin || ADMIN_EMAILS.includes((p.email || "").toLowerCase())) ? "Admin" : "Cliente";
+      return [p.full_name || "", p.email || "", p.city || "", p.phone || "", isMem ? "Si" : "No", pts, lvl, role, p.created_at || ""];
+    });
+    downloadAdminCSV("clientes-jeydixon-peru.csv", headers, rows);
+    showToast("Reporte de clientes descargado (CSV).");
+  };
+
+  window.exportAdminOrdersCSV = function() {
+    if (!isCurrentUserAdmin()) return;
+    const headers = ["Pedido", "Fecha", "Cliente", "Correo", "Telefono", "Ciudad", "Estado", "Moneda", "Total_PEN", "Puntos_JeyClub", "Indicaciones"];
+    const rows = state.adminOrders.map(o => {
+      const prof = state.adminProfiles.find(p => p.id === o.user_id);
+      return [
+        o.order_number || "",
+        o.created_at || "",
+        o.customer_name || prof?.full_name || "",
+        o.customer_email || prof?.email || "",
+        o.customer_phone || prof?.phone || "",
+        o.shipping_address || "",
+        o.status || "Pendiente",
+        o.currency_paid || "PEN",
+        Number(o.total || 0).toFixed(2),
+        Number(o.points_earned || 0),
+        o.customer_notes || ""
+      ];
+    });
+    downloadAdminCSV("pedidos-jeydixon-peru.csv", headers, rows);
+    showToast("Reporte de pedidos descargado (CSV).");
+  };
+
   async function loadAdminDashboardData() {
     if (!sb || !isCurrentUserAdmin()) return;
     state.adminLoading = true;
@@ -3032,20 +3158,99 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // 3. Autenticado como Administrador verificado
     const totalRevenuePen = state.adminOrders.reduce((s, o) => s + Number(o.total || 0), 0);
+    const approvedOrders = state.adminOrders.filter(o => ["Aprobado", "En Preparación", "Enviado", "En Camino", "Entregado"].includes(o.status));
+    const approvedRevenuePen = approvedOrders.reduce((s, o) => s + Number(o.total || 0), 0);
     const pendingOrdersCount = state.adminOrders.filter(o => (o.status || "Pendiente") === "Pendiente").length;
+    const avgTicketPen = state.adminOrders.length > 0 ? totalRevenuePen / state.adminOrders.length : 0;
+
+    const totalUsersCount = state.adminProfiles.length;
+    const jeyMembersList = state.adminProfiles.filter(p => Boolean(p.jeyclub_member));
+    const jeyClubMembersCount = jeyMembersList.length;
+    const nonJeyMembersCount = Math.max(0, totalUsersCount - jeyClubMembersCount);
+    const jeyClubAdoptionPct = totalUsersCount > 0 ? Math.round((jeyClubMembersCount / totalUsersCount) * 100) : 0;
+    const totalCirculatingPts = jeyMembersList.reduce((s, p) => s + Math.max(0, Number(p.jeyclub_points || 0)), 0);
+
     const lowStockCount = PRODUCTS.filter(p => (p.stock || 0) <= 10).length;
+    const totalStockUnits = PRODUCTS.reduce((s, p) => s + Math.max(0, Number(p.stock || 0)), 0);
+
+    // Analítica de ventas por categoría y top productos
+    const categoryStats = { Zapatos: { rev: 0, qty: 0 }, Ropa: { rev: 0, qty: 0 }, Perfumes: { rev: 0, qty: 0 } };
+    const topProductsMap = new Map();
+    state.adminOrders.forEach(ord => {
+      if (ord.status === "Cancelado") return;
+      (ord.items || []).forEach(it => {
+        const prod = PRODUCTS.find(p => p.id === it.product_id);
+        const cat = prod?.category || "Zapatos";
+        const qty = Number(it.quantity || 1);
+        const rev = Number(it.unit_price || 0) * qty;
+        if (!categoryStats[cat]) categoryStats[cat] = { rev: 0, qty: 0 };
+        categoryStats[cat].rev += rev;
+        categoryStats[cat].qty += qty;
+
+        const key = it.product_id || it.product_name;
+        const prev = topProductsMap.get(key) || {
+          name: it.product_name || prod?.name || "Producto",
+          sku: it.sku || prod?.sku || "—",
+          qty: 0,
+          rev: 0
+        };
+        prev.qty += qty;
+        prev.rev += rev;
+        topProductsMap.set(key, prev);
+      });
+    });
+    const maxCategoryRev = Math.max(1, ...Object.values(categoryStats).map(c => c.rev));
+    const topProductsList = Array.from(topProductsMap.values()).sort((a, b) => b.qty - a.qty || b.rev - a.rev).slice(0, 5);
+
+    const statusList = ["Pendiente", "Aprobado", "En Preparación", "Enviado", "Entregado", "Cancelado"];
+    const statusCounts = {};
+    statusList.forEach(st => {
+      statusCounts[st] = state.adminOrders.filter(o => (o.status || "Pendiente") === st).length;
+    });
+    const maxStatusCount = Math.max(1, ...Object.values(statusCounts));
+
+    const tierCounts = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    jeyMembersList.forEach(p => {
+      const lvl = getJeyClubStatus(Number(p.jeyclub_points || 0)).current.level;
+      tierCounts[lvl] = (tierCounts[lvl] || 0) + 1;
+    });
+
     const tabs = [
-      { id: "overview", label: "Resumen y Tipo de Cambio", icon: "layout-dashboard" },
+      { id: "overview", label: "Resumen y Analítica", icon: "layout-dashboard" },
       { id: "orders", label: `Pedidos (${pendingOrdersCount} Pend.)`, icon: "package" },
+      { id: "customers", label: `Usuarios y JeyClub (${totalUsersCount})`, icon: "users" },
       { id: "catalog", label: `Productos (${PRODUCTS.length})`, icon: "tag" },
       { id: "promos", label: `Tarjetas y Cupones (${state.promotions.length})`, icon: "gift" },
-      { id: "customers", label: `Clientes (${state.adminProfiles.length})`, icon: "users" },
       { id: "security", label: "Seguridad y Puertos", icon: "shield-check" }
     ];
 
-    const filteredOrders = state.adminOrdersFilter === "ALL"
-      ? state.adminOrders
-      : state.adminOrders.filter(o => (o.status || "Pendiente") === state.adminOrdersFilter);
+    const filteredOrders = state.adminOrders.filter(o => {
+      const matchStatus = state.adminOrdersFilter === "ALL" || (o.status || "Pendiente") === state.adminOrdersFilter;
+      if (!matchStatus) return false;
+      if (!state.adminOrdersQuery) return true;
+      const prof = state.adminProfiles.find(p => p.id === o.user_id);
+      const hay = `${o.order_number || ""} ${o.customer_name || prof?.full_name || ""} ${o.customer_email || prof?.email || ""} ${(o.items || []).map(i => `${i.product_name} ${i.sku}`).join(" ")}`.toLowerCase();
+      return hay.includes(state.adminOrdersQuery);
+    });
+
+    const filteredCustomers = state.adminProfiles.filter(p => {
+      const isMem = Boolean(p.jeyclub_member);
+      const isAdm = Boolean(p.is_admin || ADMIN_EMAILS.includes((p.email || "").toLowerCase()));
+      if (state.adminCustomersFilter === "JEYCLUB" && !isMem) return false;
+      if (state.adminCustomersFilter === "NON_JEYCLUB" && isMem) return false;
+      if (state.adminCustomersFilter === "ADMIN" && !isAdm) return false;
+      if (!state.adminCustomersQuery) return true;
+      const hay = `${p.full_name || ""} ${p.email || ""} ${p.city || ""} ${p.phone || ""}`.toLowerCase();
+      return hay.includes(state.adminCustomersQuery);
+    });
+
+    const filteredCatalog = PRODUCTS.filter(p => {
+      if (state.adminCatalogFilter === "low_stock" && (p.stock || 0) > 10) return false;
+      if (["zapatos", "ropa", "perfumes"].includes(state.adminCatalogFilter) && p.categorySlug !== state.adminCatalogFilter) return false;
+      if (!state.adminCatalogQuery) return true;
+      const hay = `${p.name} ${p.sku || ""} ${p.brand} ${p.category}`.toLowerCase();
+      return hay.includes(state.adminCatalogQuery);
+    });
 
     const editingProd = state.editingProductId ? PRODUCTS.find(p => p.id === state.editingProductId) : null;
 
@@ -3092,27 +3297,190 @@ document.addEventListener("DOMContentLoaded", () => {
         ` : ""}
 
         ${state.adminTab === "overview" ? `
-          <!-- KPIs Ejecutivos -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <!-- KPIs Ejecutivos (6 Tarjetas) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Ventas Totales</span>
-              <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1">${formatPrice(totalRevenuePen)}</div>
-              <span class="text-[11px] text-neutral-500 mt-1 block">Equivale a ${formatSecondaryPrice(totalRevenuePen)}</span>
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Ventas Totales</span>
+                <span class="text-[10px] font-bold bg-green-100 text-green-800 px-2 py-0.5 rounded-full">Aprobadas: ${formatPrice(approvedRevenuePen)}</span>
+              </div>
+              <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1.5">${formatPrice(totalRevenuePen)}</div>
+              <span class="text-[11px] text-neutral-500 mt-1 block">Equivale a ${formatSecondaryPrice(totalRevenuePen)} · Ticket prom.: ${formatPrice(avgTicketPen)}</span>
             </div>
+
+            <div class="bg-white p-5 rounded-2xl border ${pendingOrdersCount > 0 ? "border-amber-300 bg-amber-50/20" : "border-neutral-200"} shadow-2xs">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Pedidos de la Tienda</span>
+                ${pendingOrdersCount > 0
+                  ? `<button type="button" onclick="switchAdminTab('orders')" class="text-[10px] font-black bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full hover:bg-amber-200">${pendingOrdersCount} Pendientes →</button>`
+                  : `<span class="text-[10px] font-bold bg-neutral-100 text-neutral-600 px-2 py-0.5 rounded-full">Al día</span>`}
+              </div>
+              <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1.5">${state.adminOrders.length}</div>
+              <span class="text-[11px] text-neutral-500 mt-1 block">${approvedOrders.length} aprobados / en curso · ${pendingOrdersCount} por confirmar</span>
+            </div>
+
             <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Pedidos en Supabase</span>
-              <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1">${state.adminOrders.length}</div>
-              <span class="text-[11px] text-neutral-500 mt-1 block">Historial sincronizado</span>
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Cuentas Creadas</span>
+                <button type="button" onclick="switchAdminTab('customers')" class="text-[10px] font-bold text-black underline">Ver listado</button>
+              </div>
+              <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1.5">${totalUsersCount}</div>
+              <span class="text-[11px] text-neutral-500 mt-1 block">${jeyClubMembersCount} suscritos a JeyClub · ${nonJeyMembersCount} cuenta estándar</span>
             </div>
+
             <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Clientes Registrados</span>
-              <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1">${state.adminProfiles.length}</div>
-              <span class="text-[11px] text-neutral-500 mt-1 block">Miembros JeyClub activos</span>
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Suscritos a JeyClub</span>
+                <span class="text-[10px] font-black bg-[#c5a059] text-black px-2 py-0.5 rounded-full">${jeyClubAdoptionPct}% afiliación</span>
+              </div>
+              <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1.5">${jeyClubMembersCount} <span class="text-sm font-bold text-neutral-400">/ ${totalUsersCount}</span></div>
+              <span class="text-[11px] text-neutral-500 mt-1 block">${totalCirculatingPts.toLocaleString("es-PE")} puntos emitidos en circulación</span>
             </div>
+
+            <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Inventario y Catálogo</span>
+                <button type="button" onclick="switchAdminTab('catalog')" class="text-[10px] font-bold text-black underline">Gestionar</button>
+              </div>
+              <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1.5">${PRODUCTS.length} <span class="text-sm font-bold text-neutral-400">SKU</span></div>
+              <span class="text-[11px] text-neutral-500 mt-1 block">${totalStockUnits} unidades disponibles · <strong class="${lowStockCount > 0 ? "text-amber-700" : "text-green-700"}">${lowStockCount} stock bajo</strong></span>
+            </div>
+
             <div class="bg-[#111111] text-white p-5 rounded-2xl shadow-2xs">
               <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Tipo de Cambio Oficial</span>
-              <div class="jeydixon-heavy text-2xl sm:text-3xl text-[#c5a059] mt-1">1 USD = S/ ${state.exchangeRate.toFixed(2)}</div>
-              <span class="text-[11px] text-neutral-300 mt-1 block">${state.pointsPerUsd} pts JeyClub por $1.00 USD</span>
+              <div class="jeydixon-heavy text-2xl sm:text-3xl text-[#c5a059] mt-1.5">1 USD = S/ ${state.exchangeRate.toFixed(2)}</div>
+              <span class="text-[11px] text-neutral-300 mt-1 block">${state.pointsPerUsd} pts JeyClub por $1.00 USD · ${state.promotions.filter(p => p.active !== false).length} promos activas</span>
+            </div>
+          </div>
+
+          <!-- Analítica Visual: Ventas por Categoría + Pedidos por Estado -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-6 bg-white rounded-3xl border border-neutral-200 p-6 space-y-4">
+              <div>
+                <span class="text-[10px] font-black uppercase tracking-widest text-neutral-400">Rendimiento Comercial</span>
+                <h2 class="font-heading font-black text-lg text-neutral-900">Ventas por Categoría</h2>
+              </div>
+              <div class="space-y-3.5">
+                ${["Zapatos", "Ropa", "Perfumes"].map(cat => {
+                  const st = categoryStats[cat] || { rev: 0, qty: 0 };
+                  const pct = totalRevenuePen > 0 ? Math.round((st.rev / maxCategoryRev) * 100) : 0;
+                  const share = totalRevenuePen > 0 ? Math.round((st.rev / totalRevenuePen) * 100) : 0;
+                  return `
+                    <div>
+                      <div class="flex items-center justify-between text-xs mb-1">
+                        <span class="font-bold text-neutral-900">${cat} <span class="text-neutral-400 font-normal">(${st.qty} u.)</span></span>
+                        <span class="font-bold text-neutral-900">${formatPrice(st.rev)} <span class="text-neutral-400 font-normal">(${share}%)</span></span>
+                      </div>
+                      <div class="w-full h-2.5 bg-neutral-100 rounded-full overflow-hidden">
+                        <div class="h-full bg-black rounded-full transition-all duration-500" style="width: ${pct}%"></div>
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+
+            <div class="lg:col-span-6 bg-white rounded-3xl border border-neutral-200 p-6 space-y-4">
+              <div>
+                <span class="text-[10px] font-black uppercase tracking-widest text-neutral-400">Logística</span>
+                <h2 class="font-heading font-black text-lg text-neutral-900">Pedidos por Estado</h2>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                ${statusList.map(st => {
+                  const count = statusCounts[st] || 0;
+                  const pct = Math.round((count / maxStatusCount) * 100);
+                  const pillCls = st === "Pendiente"
+                    ? "border-amber-300 bg-amber-50/60"
+                    : st === "Cancelado"
+                      ? "border-red-200 bg-red-50/40"
+                      : "border-neutral-200 bg-neutral-50";
+                  return `
+                    <div class="p-3 rounded-2xl border ${pillCls}">
+                      <span class="text-[10px] font-bold uppercase text-neutral-500 block">${st}</span>
+                      <span class="font-heading font-black text-xl text-neutral-900">${count}</span>
+                      <div class="mt-1.5 w-full h-1.5 bg-neutral-200 rounded-full overflow-hidden">
+                        <div class="h-full ${st === "Pendiente" ? "bg-amber-500" : st === "Cancelado" ? "bg-red-500" : "bg-emerald-600"} rounded-full" style="width: ${count > 0 ? Math.max(12, pct) : 0}%"></div>
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+          </div>
+
+          <!-- Analítica Fila 2: Niveles JeyClub + Top Productos + Últimos Registros -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-4 bg-white rounded-3xl border border-neutral-200 p-6 space-y-3.5">
+              <div>
+                <span class="text-[10px] font-black uppercase tracking-widest text-amber-700">Fidelización</span>
+                <h2 class="font-heading font-black text-lg text-neutral-900">Niveles JeyClub</h2>
+              </div>
+              <div class="space-y-2.5 text-xs">
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-neutral-50 border border-neutral-200">
+                  <span class="font-semibold text-neutral-600">Sin suscripción (0 pts)</span>
+                  <strong class="text-neutral-900">${nonJeyMembersCount} usuarios</strong>
+                </div>
+                ${JEYCLUB_LEVELS.map(lvl => `
+                  <div class="flex items-center justify-between p-2.5 rounded-xl bg-neutral-50 border border-neutral-200">
+                    <span class="inline-flex items-center gap-2 font-bold text-neutral-800">
+                      <span class="w-2.5 h-2.5 rounded-full ${lvl.dotClass}"></span>
+                      ${lvl.title} (${lvl.rangeLabel})
+                    </span>
+                    <strong class="text-black">${tierCounts[lvl.level] || 0}</strong>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+
+            <div class="lg:col-span-4 bg-white rounded-3xl border border-neutral-200 p-6 space-y-3.5">
+              <div>
+                <span class="text-[10px] font-black uppercase tracking-widest text-neutral-400">Ranking Real</span>
+                <h2 class="font-heading font-black text-lg text-neutral-900">Top Productos Vendidos</h2>
+              </div>
+              ${topProductsList.length === 0 ? `
+                <div class="py-8 text-center text-xs text-neutral-500 bg-neutral-50 rounded-2xl border border-neutral-200">
+                  Aún no hay ventas registradas para rankear productos.
+                </div>
+              ` : `
+                <div class="space-y-2.5">
+                  ${topProductsList.map((tp, idx) => `
+                    <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-neutral-50 border border-neutral-200 text-xs">
+                      <div class="min-w-0">
+                        <span class="font-black text-neutral-400 mr-1">#${idx + 1}</span>
+                        <span class="font-bold text-neutral-900 truncate">${escapeHTML(tp.name)}</span>
+                        <span class="block text-[10px] font-mono text-neutral-500">SKU: ${escapeHTML(tp.sku)} · ${tp.qty} u.</span>
+                      </div>
+                      <strong class="text-neutral-900 whitespace-nowrap">${formatPrice(tp.rev)}</strong>
+                    </div>
+                  `).join("")}
+                </div>
+              `}
+            </div>
+
+            <div class="lg:col-span-4 bg-white rounded-3xl border border-neutral-200 p-6 space-y-3.5">
+              <div>
+                <span class="text-[10px] font-black uppercase tracking-widest text-neutral-400">Actividad Reciente</span>
+                <h2 class="font-heading font-black text-lg text-neutral-900">Últimos Usuarios</h2>
+              </div>
+              ${state.adminProfiles.length === 0 ? `
+                <div class="py-8 text-center text-xs text-neutral-500 bg-neutral-50 rounded-2xl border border-neutral-200">
+                  Sin usuarios cargados todavía.
+                </div>
+              ` : `
+                <div class="space-y-2.5">
+                  ${state.adminProfiles.slice(0, 5).map(u => `
+                    <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-neutral-50 border border-neutral-200 text-xs">
+                      <div class="min-w-0">
+                        <div class="font-bold text-neutral-900 truncate">${escapeHTML(u.full_name || "Cliente")}</div>
+                        <div class="text-[10px] font-mono text-neutral-500 truncate">${escapeHTML(u.email)}</div>
+                      </div>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-black whitespace-nowrap ${u.jeyclub_member ? "bg-amber-100 text-amber-900" : "bg-neutral-200 text-neutral-700"}">
+                        ${u.jeyclub_member ? `JeyClub · ${Number(u.jeyclub_points || 0)} pts` : "Sin JeyClub"}
+                      </span>
+                    </div>
+                  `).join("")}
+                </div>
+              `}
             </div>
           </div>
 
@@ -3163,13 +3531,17 @@ document.addEventListener("DOMContentLoaded", () => {
                 <h2 class="jeydixon-heavy text-2xl text-neutral-900">PEDIDOS Y APROBACIÓN (${filteredOrders.length})</h2>
                 <p class="text-xs text-neutral-500">Cada venta llega como <strong>Pendiente</strong>. Al hacer clic en <strong>Confirmar Pedido</strong> pasa a <strong>Aprobado</strong> y se acreditan los puntos JeyClub al cliente.</p>
               </div>
-              <div class="flex flex-wrap gap-1.5">
-                ${["ALL", "Pendiente", "Aprobado", "En Preparación", "En Camino", "Entregado", "Cancelado"].map(st => `
-                  <button type="button" onclick="setAdminOrdersFilter('${st}')" class="px-3 py-1.5 rounded-full text-[11px] font-bold transition ${state.adminOrdersFilter === st ? "bg-black text-white" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"}">
-                    ${st === "ALL" ? "Todos" : st}
-                  </button>
-                `).join("")}
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="adm-ord-search" type="search" value="${escapeHTML(state.adminOrdersQuery)}" oninput="setAdminOrdersQuery(this.value)" placeholder="Buscar pedido, cliente o SKU..." class="px-3.5 py-2 rounded-xl border border-neutral-300 text-xs focus:outline-none focus:border-black" />
+                <button type="button" onclick="exportAdminOrdersCSV()" class="btn-jeydixon-outline py-2 px-3.5 text-[11px] font-bold">Exportar CSV</button>
               </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${["ALL", "Pendiente", "Aprobado", "En Preparación", "Enviado", "Entregado", "Cancelado"].map(st => `
+                <button type="button" onclick="setAdminOrdersFilter('${st}')" class="px-3 py-1.5 rounded-full text-[11px] font-bold transition ${state.adminOrdersFilter === st ? "bg-black text-white" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"}">
+                  ${st === "ALL" ? `Todos (${state.adminOrders.length})` : `${st} (${statusCounts[st] || 0})`}
+                </button>
+              `).join("")}
             </div>
 
             ${filteredOrders.length === 0 ? `
@@ -3179,11 +3551,15 @@ document.addEventListener("DOMContentLoaded", () => {
             ` : `
               <div class="space-y-4">
                 ${filteredOrders.map(ord => {
-                  const st = ord.status || "Pendiente";
+                  const st = ord.status === "En Camino" ? "Enviado" : (ord.status || "Pendiente");
                   const custProf = state.adminProfiles.find(p => p.id === ord.user_id);
                   const custName = ord.customer_name || custProf?.full_name || "Cliente Jeydixon";
                   const custEmail = ord.customer_email || custProf?.email || "—";
                   const custPhone = ord.customer_phone || custProf?.phone || "No registrado";
+                  const cleanDigits = String(custPhone).replace(/\D/g, "");
+                  const custWaHref = cleanDigits.length >= 8
+                    ? `https://wa.me/${cleanDigits.startsWith("51") ? cleanDigits : `51${cleanDigits}`}?text=${encodeURIComponent(`Hola ${custName}, te saludamos de Jeydixon Perú respecto a tu pedido ${ord.order_number} (Estado actual: ${st}).`)}`
+                    : "";
                   const ptsEarned = Number(ord.points_earned || calculateJeyClubPointsForPurchase(ord.total || 0));
                   const badgeStyle = st === "Pendiente"
                     ? "bg-amber-100 text-amber-900 border border-amber-300"
@@ -3194,7 +3570,7 @@ document.addEventListener("DOMContentLoaded", () => {
                   return `
                   <div class="p-5 rounded-2xl border ${st === "Pendiente" ? "border-amber-300 bg-amber-50/30" : "border-neutral-200 bg-neutral-50/60"} space-y-3">
                     <div class="flex flex-wrap items-start justify-between gap-3">
-                      <div class="space-y-1">
+                      <div class="space-y-1 flex-1 min-w-[260px]">
                         <div class="flex flex-wrap items-center gap-2">
                           <span class="font-mono font-black text-sm text-neutral-900">${escapeHTML(ord.order_number)}</span>
                           <span class="${badgeStyle} font-bold px-2.5 py-0.5 rounded-full text-[11px]">${escapeHTML(st)}</span>
@@ -3207,26 +3583,51 @@ document.addEventListener("DOMContentLoaded", () => {
                           ${new Date(ord.created_at).toLocaleString("es-PE")} ·
                           ${ord.points_awarded
                             ? `<strong class="text-green-700">+${ptsEarned} pts JeyClub acreditados</strong>`
-                            : `<strong class="text-amber-800">+${ptsEarned} pts JeyClub pendientes (se suman al confirmar)</strong>`}
+                            : st === "Cancelado"
+                              ? `<strong class="text-red-700">Pedido cancelado · Sin puntos JeyClub</strong>`
+                              : `<strong class="text-amber-800">+${ptsEarned} pts JeyClub pendientes (se suman al aprobar)</strong>`}
                         </p>
+                        ${renderOrderTimelineHTML(st)}
                         ${ord.customer_notes ? `
-                          <div class="mt-1 p-2.5 rounded-xl bg-white border border-neutral-200 text-xs text-neutral-700">
+                          <div class="mt-1.5 p-2.5 rounded-xl bg-white border border-neutral-200 text-xs text-neutral-700">
                             <strong>Indicaciones del cliente:</strong> ${escapeHTML(ord.customer_notes)}
                           </div>
                         ` : ""}
                       </div>
-                      <div class="flex flex-wrap items-center gap-2.5">
-                        <span class="font-heading font-black text-lg text-neutral-900 mr-1">${formatPrice(Number(ord.total || 0))}</span>
-                        ${st === "Pendiente" ? `
-                          <button type="button" onclick="approveAdminOrder('${ord.id}')" class="btn-jeydixon-black py-2 px-4 text-xs font-black uppercase tracking-wider shadow-sm">
-                            Confirmar Pedido (+${ptsEarned} pts)
-                          </button>
-                        ` : ""}
-                        <select onchange="updateAdminOrderStatus('${ord.id}', this.value)" class="px-3 py-2 rounded-xl border border-neutral-300 bg-white text-xs font-bold focus:outline-none focus:border-black">
-                          ${["Pendiente", "Aprobado", "En Preparación", "En Camino", "Entregado", "Cancelado"].map(opt => `
-                            <option value="${opt}" ${st === opt ? "selected" : ""}>${opt}</option>
-                          `).join("")}
-                        </select>
+                      <div class="flex flex-col items-end gap-2">
+                        <span class="font-heading font-black text-lg text-neutral-900">${formatPrice(Number(ord.total || 0))}</span>
+                        <div class="flex flex-wrap items-center justify-end gap-2">
+                          ${st === "Pendiente" ? `
+                            <button type="button" onclick="approveAdminOrder('${ord.id}')" class="btn-jeydixon-black py-2 px-4 text-xs font-black uppercase tracking-wider shadow-sm">
+                              ✓ Aceptar y Aprobar (+${ptsEarned} pts)
+                            </button>
+                            <button type="button" onclick="updateAdminOrderStatus('${ord.id}', 'Cancelado')" class="px-3 py-2 rounded-full border border-red-300 text-red-700 hover:bg-red-50 text-xs font-bold">
+                              Cancelar
+                            </button>
+                          ` : st === "Aprobado" ? `
+                            <button type="button" onclick="updateAdminOrderStatus('${ord.id}', 'En Preparación')" class="btn-jeydixon-black py-2 px-4 text-xs font-bold">
+                              En Preparación →
+                            </button>
+                          ` : st === "En Preparación" ? `
+                            <button type="button" onclick="updateAdminOrderStatus('${ord.id}', 'Enviado')" class="btn-jeydixon-black py-2 px-4 text-xs font-bold">
+                              Marcar Enviado →
+                            </button>
+                          ` : st === "Enviado" ? `
+                            <button type="button" onclick="updateAdminOrderStatus('${ord.id}', 'Entregado')" class="btn-jeydixon-black py-2 px-4 text-xs font-bold">
+                              Marcar Entregado ✓
+                            </button>
+                          ` : ""}
+                          <select aria-label="Cambiar estado de orden" onchange="updateAdminOrderStatus('${ord.id}', this.value)" class="px-3 py-2 rounded-xl border border-neutral-300 bg-white text-xs font-bold focus:outline-none focus:border-black">
+                            ${["Pendiente", "Aprobado", "En Preparación", "Enviado", "Entregado", "Cancelado"].map(opt => `
+                              <option value="${opt}" ${st === opt ? "selected" : ""}>${opt}</option>
+                            `).join("")}
+                          </select>
+                          ${custWaHref ? `
+                            <a href="${custWaHref}" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold whitespace-nowrap">
+                              WhatsApp Cliente
+                            </a>
+                          ` : ""}
+                        </div>
                       </div>
                     </div>
                     ${(ord.items || []).length > 0 ? `
@@ -3348,32 +3749,62 @@ document.addEventListener("DOMContentLoaded", () => {
             </div>
           </div>
         ` : state.adminTab === "customers" ? `
-          <div class="bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8 space-y-4">
-            <div>
-              <h2 class="jeydixon-heavy text-2xl text-neutral-900">CLIENTES REGISTRADOS Y JEYCLUB (${state.adminProfiles.length})</h2>
-              <p class="text-xs text-neutral-500">Listado protegido mediante política RLS exclusiva del administrador.</p>
+          <div class="bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8 space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-100 pb-4">
+              <div>
+                <h2 class="jeydixon-heavy text-2xl text-neutral-900">USUARIOS Y SUSCRIPTORES JEYCLUB (${filteredCustomers.length})</h2>
+                <p class="text-xs text-neutral-500">Total cuentas creadas: <strong>${totalUsersCount}</strong> · Suscritos a JeyClub: <strong class="text-amber-800">${jeyClubMembersCount}</strong> (${jeyClubAdoptionPct}%) · Sin JeyClub: <strong>${nonJeyMembersCount}</strong></p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="adm-cust-search" type="search" value="${escapeHTML(state.adminCustomersQuery)}" oninput="setAdminCustomersQuery(this.value)" placeholder="Buscar usuario, correo o ciudad..." class="px-3.5 py-2 rounded-xl border border-neutral-300 text-xs focus:outline-none focus:border-black" />
+                <button type="button" onclick="exportAdminCustomersCSV()" class="btn-jeydixon-outline py-2 px-3.5 text-[11px] font-bold">Exportar CSV</button>
+              </div>
             </div>
+
+            <div class="flex flex-wrap gap-1.5">
+              ${[
+                { id: "ALL", label: `Todos (${totalUsersCount})` },
+                { id: "JEYCLUB", label: `Suscritos JeyClub (${jeyClubMembersCount})` },
+                { id: "NON_JEYCLUB", label: `Sin JeyClub (${nonJeyMembersCount})` },
+                { id: "ADMIN", label: "Administradores" }
+              ].map(f => `
+                <button type="button" onclick="setAdminCustomersFilter('${f.id}')" class="px-3 py-1.5 rounded-full text-[11px] font-bold transition ${state.adminCustomersFilter === f.id ? "bg-black text-white" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"}">
+                  ${f.label}
+                </button>
+              `).join("")}
+            </div>
+
             <div class="overflow-x-auto rounded-2xl border border-neutral-200">
-              <table class="w-full text-left border-collapse min-w-[640px] text-xs">
+              <table class="w-full text-left border-collapse min-w-[700px] text-xs">
                 <thead>
                   <tr class="bg-[#111111] text-white uppercase tracking-wider text-[11px]">
-                    <th class="py-3.5 px-4">Cliente</th>
+                    <th class="py-3.5 px-4">Usuario</th>
                     <th class="py-3.5 px-4">Correo</th>
                     <th class="py-3.5 px-4">Ciudad / Celular</th>
-                    <th class="py-3.5 px-4">JeyClub</th>
+                    <th class="py-3.5 px-4">Estado JeyClub</th>
+                    <th class="py-3.5 px-4">Pedidos</th>
                     <th class="py-3.5 px-4 text-right">Rol</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-neutral-200">
-                  ${state.adminProfiles.map(prof => {
-                    const pts = Number(prof.jeyclub_points ?? 300);
-                    const lvl = getJeyClubStatus(pts).current.title;
+                  ${filteredCustomers.length === 0 ? `
+                    <tr><td colspan="6" class="py-8 text-center text-neutral-500">No se encontraron usuarios con ese filtro.</td></tr>
+                  ` : filteredCustomers.map(prof => {
+                    const isMem = Boolean(prof.jeyclub_member);
+                    const pts = isMem ? Number(prof.jeyclub_points || 0) : 0;
+                    const lvl = isMem ? getJeyClubStatus(pts).current.title : "Sin suscripción";
+                    const userOrdersCount = state.adminOrders.filter(o => o.user_id === prof.id).length;
                     return `
                       <tr class="hover:bg-neutral-50">
                         <td class="py-3.5 px-4 font-bold text-neutral-900">${escapeHTML(prof.full_name || "Sin nombre")}</td>
                         <td class="py-3.5 px-4 font-mono text-neutral-600">${escapeHTML(prof.email)}</td>
                         <td class="py-3.5 px-4 text-neutral-600">${escapeHTML(prof.city || "Lima")} · ${escapeHTML(prof.phone || "—")}</td>
-                        <td class="py-3.5 px-4 font-bold text-amber-800">${pts.toLocaleString("es-PE")} pts (${lvl})</td>
+                        <td class="py-3.5 px-4">
+                          ${isMem
+                            ? `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900">${pts.toLocaleString("es-PE")} pts · ${lvl}</span>`
+                            : `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-neutral-100 text-neutral-600">No suscrito (0 pts)</span>`}
+                        </td>
+                        <td class="py-3.5 px-4 font-bold text-neutral-800">${userOrdersCount}</td>
                         <td class="py-3.5 px-4 text-right">
                           ${prof.is_admin || ADMIN_EMAILS.includes((prof.email || "").toLowerCase())
                             ? `<span class="bg-[#c5a059] text-black font-black px-2.5 py-0.5 rounded-full text-[10px] uppercase">Admin</span>`
@@ -3391,12 +3822,29 @@ document.addEventListener("DOMContentLoaded", () => {
             <div class="bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8 space-y-5">
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 class="jeydixon-heavy text-2xl text-neutral-900">GESTOR DE PRODUCTOS (${PRODUCTS.length})</h2>
+                  <h2 class="jeydixon-heavy text-2xl text-neutral-900">GESTOR DE PRODUCTOS (${filteredCatalog.length})</h2>
                   <p class="text-xs text-neutral-500">Agrega nuevos productos o edita SKU, precios, cantidades en stock e imágenes.</p>
                 </div>
-                <button type="button" onclick="openAdminProductForm(null)" class="btn-jeydixon-black py-2.5 px-5 text-xs uppercase tracking-wider font-black">
-                  + Agregar Nuevo Producto
-                </button>
+                <div class="flex flex-wrap items-center gap-2">
+                  <input id="adm-cat-search" type="search" value="${escapeHTML(state.adminCatalogQuery)}" oninput="setAdminCatalogQuery(this.value)" placeholder="Buscar producto o SKU..." class="px-3.5 py-2 rounded-xl border border-neutral-300 text-xs focus:outline-none focus:border-black" />
+                  <button type="button" onclick="openAdminProductForm(null)" class="btn-jeydixon-black py-2.5 px-5 text-xs uppercase tracking-wider font-black">
+                    + Agregar Nuevo Producto
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap gap-1.5">
+                ${[
+                  { id: "all", label: `Todos (${PRODUCTS.length})` },
+                  { id: "zapatos", label: "Zapatos" },
+                  { id: "ropa", label: "Ropa" },
+                  { id: "perfumes", label: "Perfumes" },
+                  { id: "low_stock", label: `Stock Bajo (${lowStockCount})` }
+                ].map(cf => `
+                  <button type="button" onclick="setAdminCatalogFilter('${cf.id}')" class="px-3 py-1.5 rounded-full text-[11px] font-bold transition ${state.adminCatalogFilter === cf.id ? "bg-black text-white" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"}">
+                    ${cf.label}
+                  </button>
+                `).join("")}
               </div>
 
               ${state.showProductForm ? `
@@ -3482,7 +3930,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-neutral-200">
-                    ${PRODUCTS.map(p => `
+                    ${filteredCatalog.map(p => `
                       <tr class="hover:bg-neutral-50">
                         <td class="py-3 px-4 flex items-center gap-3">
                           <img src="${escapeHTML(p.image)}" alt="${escapeHTML(p.name)}" class="w-10 h-10 rounded-lg object-cover bg-neutral-100 flex-shrink-0" />
@@ -4042,11 +4490,14 @@ document.addEventListener("DOMContentLoaded", () => {
                           <span class="${badgeCls} font-bold px-2.5 py-0.5 rounded-full text-[11px]">${escapeHTML(st)}</span>
                         </div>
                         <p class="text-neutral-500">${new Date(order.created_at).toLocaleString("es-PE")} · Envío a: <strong class="text-neutral-700">${escapeHTML(order.shipping_address || "Lima, Perú")}</strong></p>
-                        <p class="text-[11px] font-semibold ${isPending ? "text-amber-800" : "text-green-700"}">
+                        <p class="text-[11px] font-semibold ${isPending ? "text-amber-800" : st === "Cancelado" ? "text-red-700" : "text-green-700"}">
                           ${isPending
                             ? `Esperando confirmación del administrador · +${ptsVal} pts JeyClub se sumarán al aprobarse.`
-                            : `Compra aprobada · +${ptsVal} pts JeyClub acreditados.`}
+                            : st === "Cancelado"
+                              ? "Pedido cancelado · No acumuló puntos JeyClub."
+                              : `Estado: ${escapeHTML(st)} · +${ptsVal} pts JeyClub acreditados.`}
                         </p>
+                        ${renderOrderTimelineHTML(st)}
                       </div>
                       <div class="text-right">
                         <span class="text-[11px] text-neutral-500 block">Total</span>
