@@ -46,6 +46,7 @@ document.addEventListener("DOMContentLoaded", () => {
     orders: [],
     user: null,
     profile: null,
+    authChecking: Boolean(sb),
     schemaReady: true,
     storeSettingsReady: true,
     currency: localStorage.getItem("jeydixon_currency") === "USD" ? "USD" : "PEN",
@@ -1746,16 +1747,25 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function initSupabaseAuth() {
-    if (!sb) return;
+    if (!sb) {
+      state.authChecking = false;
+      return;
+    }
 
-    await Promise.all([loadStoreSettings(), loadStoreCatalog(), loadStorePromotions()]);
+    // Cargar configuración, catálogo y promociones en paralelo sin bloquear la restauración de sesión
+    const storeBootPromise = Promise.all([loadStoreSettings(), loadStoreCatalog(), loadStorePromotions()]);
 
     try {
       const { data } = await sb.auth.getSession();
+      state.authChecking = false;
       if (data && data.session && data.session.user) {
         await handleSignedInUser(data.session.user);
       } else {
         updateHeaderAuthUI();
+        if (document.getElementById("account-page-container")) {
+          renderAccountPage();
+          initIcons();
+        }
         if (document.getElementById("admin-dashboard-root")) {
           renderAdminDashboard();
           initIcons();
@@ -1763,12 +1773,19 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     } catch (err) {
       console.error("Error restaurando sesión Supabase:", err);
+      state.authChecking = false;
       updateHeaderAuthUI();
+      if (document.getElementById("account-page-container")) {
+        renderAccountPage();
+        initIcons();
+      }
       if (document.getElementById("admin-dashboard-root")) {
         renderAdminDashboard();
         initIcons();
       }
     }
+
+    await storeBootPromise;
 
     sb.auth.onAuthStateChange(async (event, session) => {
       if (event === "PASSWORD_RECOVERY") {
@@ -1819,8 +1836,24 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function handleSignedInUser(user) {
     state.user = user;
+    state.authChecking = false;
     state.schemaReady = true;
     const meta = user.user_metadata || {};
+
+    // Pintar inmediatamente la interfaz autenticada para evitar mostrar el formulario de login al refrescar
+    updateHeaderAuthUI();
+    if (document.getElementById("account-page-container")) {
+      renderAccountPage();
+      initIcons();
+    }
+    if (document.getElementById("admin-dashboard-root")) {
+      renderAdminDashboard();
+      initIcons();
+    }
+    if (document.getElementById("jeyclub-member-box")) {
+      renderJeyClubPage();
+      initIcons();
+    }
 
     // 1. Perfil en public.profiles
     try {
@@ -3213,6 +3246,16 @@ document.addEventListener("DOMContentLoaded", () => {
     const root = document.getElementById("admin-dashboard-root");
     if (!root) return;
 
+    if (state.authChecking && !state.user) {
+      root.innerHTML = `
+        <div class="max-w-md mx-auto bg-white rounded-3xl border border-neutral-200 shadow-sm p-10 my-8 text-center">
+          <div class="w-10 h-10 border-4 border-neutral-200 border-t-black rounded-full animate-spin mx-auto mb-4"></div>
+          <p class="text-xs font-bold uppercase tracking-widest text-neutral-500">Verificando sesión...</p>
+        </div>
+      `;
+      return;
+    }
+
     // 1. No autenticado -> Puerta exclusiva para Administrador
     if (!state.user) {
       root.innerHTML = `
@@ -4265,6 +4308,17 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderAccountPage() {
     const container = document.getElementById("account-page-container");
     if (!container) return;
+
+    // Mientras se restaura la sesión guardada, evitar mostrar el formulario de login
+    if (state.authChecking && !state.user) {
+      container.innerHTML = `
+        <div class="max-w-xl mx-auto bg-white rounded-3xl border border-neutral-200 shadow-sm p-10 text-center">
+          <div class="w-10 h-10 border-4 border-neutral-200 border-t-black rounded-full animate-spin mx-auto mb-4"></div>
+          <p class="text-xs font-bold uppercase tracking-widest text-neutral-500">Abriendo tu cuenta...</p>
+        </div>
+      `;
+      return;
+    }
 
     // VISTA INVITADO (No ha iniciado sesión)
     if (!state.user) {
