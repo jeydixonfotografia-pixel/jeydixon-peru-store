@@ -89,7 +89,9 @@ document.addEventListener("DOMContentLoaded", () => {
     adminOrders: [],
     adminProfiles: [],
     adminOrdersFilter: "ALL",
+    adminOrdersMonth: "ALL",
     adminOrdersQuery: "",
+    adminOverviewMonth: "",
     adminCustomersFilter: "ALL",
     adminCustomersQuery: "",
     adminCatalogFilter: "all",
@@ -3072,8 +3074,30 @@ document.addEventListener("DOMContentLoaded", () => {
     initIcons();
   };
 
+  window.goToAdminOrders = function(statusFilter = "ALL", monthFilter = "ALL") {
+    state.adminTab = "orders";
+    state.adminOrdersFilter = statusFilter || "ALL";
+    state.adminOrdersMonth = monthFilter || "ALL";
+    renderAdminDashboard();
+    initIcons();
+    const root = document.getElementById("admin-dashboard-root");
+    if (root) root.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   window.setAdminOrdersFilter = function(status) {
     state.adminOrdersFilter = status || "ALL";
+    renderAdminDashboard();
+    initIcons();
+  };
+
+  window.setAdminOrdersMonth = function(monthKey) {
+    state.adminOrdersMonth = monthKey || "ALL";
+    renderAdminDashboard();
+    initIcons();
+  };
+
+  window.setAdminOverviewMonth = function(monthKey) {
+    state.adminOverviewMonth = monthKey || "";
     renderAdminDashboard();
     initIcons();
   };
@@ -3466,11 +3490,95 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // 3. Autenticado como Administrador verificado
-    const totalRevenuePen = state.adminOrders.reduce((s, o) => s + Number(o.total || 0), 0);
-    const approvedOrders = state.adminOrders.filter(o => ["Aprobado", "En Preparación", "Enviado", "En Camino", "Entregado"].includes(o.status));
+    const approvedStatusSet = ["Aprobado", "En Preparación", "Enviado", "En Camino", "Entregado"];
+    const nonCancelledOrders = state.adminOrders.filter(o => (o.status || "Pendiente") !== "Cancelado");
+    const totalRevenuePen = nonCancelledOrders.reduce((s, o) => s + Number(o.total || 0), 0);
+    const approvedOrders = state.adminOrders.filter(o => approvedStatusSet.includes(o.status));
     const approvedRevenuePen = approvedOrders.reduce((s, o) => s + Number(o.total || 0), 0);
-    const pendingOrdersCount = state.adminOrders.filter(o => (o.status || "Pendiente") === "Pendiente").length;
-    const avgTicketPen = state.adminOrders.length > 0 ? totalRevenuePen / state.adminOrders.length : 0;
+    const pendingOrdersList = state.adminOrders.filter(o => (o.status || "Pendiente") === "Pendiente");
+    const pendingOrdersCount = pendingOrdersList.length;
+    const pendingRevenuePen = pendingOrdersList.reduce((s, o) => s + Number(o.total || 0), 0);
+    const avgTicketPen = nonCancelledOrders.length > 0 ? totalRevenuePen / nonCancelledOrders.length : 0;
+
+    // Analítica Mensual y Comparativa (%)
+    const SPANISH_MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+    const toMonthKey = (dVal) => {
+      const d = dVal ? new Date(dVal) : new Date();
+      if (Number.isNaN(d.getTime())) return "";
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    };
+    const shiftMonthKey = (ym, delta) => {
+      const [yStr, mStr] = ym.split("-");
+      const d = new Date(Number(yStr), Number(mStr) - 1 + delta, 1);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    };
+    const formatMonthLabel = (ym) => {
+      if (!ym || !ym.includes("-")) return "Mes";
+      const [yStr, mStr] = ym.split("-");
+      const idx = Math.max(0, Math.min(11, Number(mStr) - 1));
+      return `${SPANISH_MONTHS[idx]} ${yStr}`;
+    };
+
+    const nowMonthKey = toMonthKey(new Date());
+    const last6Months = Array.from({ length: 6 }, (_, i) => shiftMonthKey(nowMonthKey, i - 5));
+    const monthlyMap = new Map();
+    const ensureMonthBucket = (ym) => {
+      if (!monthlyMap.has(ym)) {
+        monthlyMap.set(ym, { key: ym, label: formatMonthLabel(ym), totalRev: 0, approvedRev: 0, pendingRev: 0, ordersCount: 0, approvedCount: 0, pendingCount: 0 });
+      }
+      return monthlyMap.get(ym);
+    };
+    last6Months.forEach(ensureMonthBucket);
+
+    state.adminOrders.forEach(ord => {
+      const ym = toMonthKey(ord.created_at);
+      if (!ym) return;
+      const bucket = ensureMonthBucket(ym);
+      const st = ord.status || "Pendiente";
+      if (st === "Cancelado") return;
+      const amt = Number(ord.total || 0);
+      bucket.totalRev += amt;
+      bucket.ordersCount += 1;
+      if (approvedStatusSet.includes(st)) {
+        bucket.approvedRev += amt;
+        bucket.approvedCount += 1;
+      } else if (st === "Pendiente") {
+        bucket.pendingRev += amt;
+        bucket.pendingCount += 1;
+      }
+    });
+
+    const allMonthKeys = Array.from(monthlyMap.keys()).sort((a, b) => b.localeCompare(a));
+    const selectedOverviewMonth = (state.adminOverviewMonth && monthlyMap.has(state.adminOverviewMonth))
+      ? state.adminOverviewMonth
+      : nowMonthKey;
+    const prevOverviewMonth = shiftMonthKey(selectedOverviewMonth, -1);
+    const currMonthStats = ensureMonthBucket(selectedOverviewMonth);
+    const prevMonthStats = monthlyMap.get(prevOverviewMonth) || { key: prevOverviewMonth, label: formatMonthLabel(prevOverviewMonth), totalRev: 0, approvedRev: 0, pendingRev: 0, ordersCount: 0, approvedCount: 0, pendingCount: 0 };
+
+    const monthRevDiff = currMonthStats.totalRev - prevMonthStats.totalRev;
+    let monthPctDiff = 0;
+    let monthPctBadgeText = "0.0% igual al mes pasado";
+    let monthPctBadgeCls = "bg-neutral-100 text-neutral-700";
+    if (prevMonthStats.totalRev > 0) {
+      monthPctDiff = ((currMonthStats.totalRev - prevMonthStats.totalRev) / prevMonthStats.totalRev) * 100;
+      const sign = monthPctDiff > 0 ? "+" : "";
+      monthPctBadgeText = `${monthPctDiff > 0 ? "↑" : monthPctDiff < 0 ? "↓" : "="} ${sign}${monthPctDiff.toFixed(1)}% vs ${prevMonthStats.label}`;
+      monthPctBadgeCls = monthPctDiff > 0
+        ? "bg-green-100 text-green-800 border border-green-200"
+        : monthPctDiff < 0
+          ? "bg-red-100 text-red-800 border border-red-200"
+          : "bg-neutral-100 text-neutral-700";
+    } else if (currMonthStats.totalRev > 0) {
+      monthPctDiff = 100;
+      monthPctBadgeText = `↑ +100% vs ${prevMonthStats.label} (S/ 0.00)`;
+      monthPctBadgeCls = "bg-green-100 text-green-800 border border-green-200";
+    } else {
+      monthPctBadgeText = `0.0% vs ${prevMonthStats.label}`;
+    }
+
+    const last6MonthsStats = last6Months.map(k => ensureMonthBucket(k));
+    const max6MonthRev = Math.max(1, ...last6MonthsStats.map(m => m.totalRev));
 
     const totalUsersCount = state.adminProfiles.length;
     const jeyMembersList = state.adminProfiles.filter(p => Boolean(p.jeyclub_member));
@@ -3534,13 +3642,24 @@ document.addEventListener("DOMContentLoaded", () => {
     ];
 
     const filteredOrders = state.adminOrders.filter(o => {
-      const matchStatus = state.adminOrdersFilter === "ALL" || (o.status || "Pendiente") === state.adminOrdersFilter;
+      const st = o.status === "En Camino" ? "Enviado" : (o.status || "Pendiente");
+      const matchStatus = state.adminOrdersFilter === "ALL"
+        ? true
+        : state.adminOrdersFilter === "APPROVED_ALL"
+          ? approvedStatusSet.includes(o.status)
+          : st === state.adminOrdersFilter;
       if (!matchStatus) return false;
+      if (state.adminOrdersMonth && state.adminOrdersMonth !== "ALL") {
+        if (toMonthKey(o.created_at) !== state.adminOrdersMonth) return false;
+      }
       if (!state.adminOrdersQuery) return true;
       const prof = state.adminProfiles.find(p => p.id === o.user_id);
       const hay = `${o.order_number || ""} ${o.customer_name || prof?.full_name || ""} ${o.customer_email || prof?.email || ""} ${(o.items || []).map(i => `${i.product_name} ${i.sku}`).join(" ")}`.toLowerCase();
       return hay.includes(state.adminOrdersQuery);
     });
+    const filteredOrdersTotalPen = filteredOrders.filter(o => (o.status || "Pendiente") !== "Cancelado").reduce((s, o) => s + Number(o.total || 0), 0);
+    const filteredOrdersApprovedPen = filteredOrders.filter(o => approvedStatusSet.includes(o.status)).reduce((s, o) => s + Number(o.total || 0), 0);
+    const filteredOrdersPendingPen = filteredOrders.filter(o => (o.status || "Pendiente") === "Pendiente").reduce((s, o) => s + Number(o.total || 0), 0);
 
     const filteredCustomers = state.adminProfiles.filter(p => {
       const isMem = Boolean(p.jeyclub_member);
@@ -3617,50 +3736,79 @@ document.addEventListener("DOMContentLoaded", () => {
         ` : ""}
 
         ${state.adminTab === "overview" ? `
-          <!-- KPIs Ejecutivos (6 Tarjetas) -->
+          <!-- KPIs Ejecutivos (6 Tarjetas Interactivas) -->
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs">
-              <div class="flex items-center justify-between">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Ventas Totales</span>
-                <span class="text-[10px] font-bold bg-green-100 text-green-800 px-2 py-0.5 rounded-full">Aprobadas: ${formatPrice(approvedRevenuePen)}</span>
+            <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs hover:border-black transition flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between gap-2">
+                  <button type="button" onclick="goToAdminOrders('ALL', 'ALL')" class="text-[11px] font-bold uppercase tracking-wider text-neutral-500 hover:text-black flex items-center gap-1">
+                    <span>Ventas Totales</span>
+                    <span>→</span>
+                  </button>
+                  <button type="button" onclick="goToAdminOrders('APPROVED_ALL', 'ALL')" class="text-[10px] font-bold bg-green-100 hover:bg-green-200 text-green-800 px-2.5 py-0.5 rounded-full transition">
+                    Aprobadas: ${formatPrice(approvedRevenuePen)}
+                  </button>
+                </div>
+                <button type="button" onclick="goToAdminOrders('ALL', 'ALL')" class="text-left group block mt-1.5">
+                  <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 group-hover:underline">${formatPrice(totalRevenuePen)}</div>
+                </button>
+                <span class="text-[11px] text-neutral-500 mt-1 block">Equivale a ${formatSecondaryPrice(totalRevenuePen)} · Ticket prom.: ${formatPrice(avgTicketPen)}</span>
               </div>
-              <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1.5">${formatPrice(totalRevenuePen)}</div>
-              <span class="text-[11px] text-neutral-500 mt-1 block">Equivale a ${formatSecondaryPrice(totalRevenuePen)} · Ticket prom.: ${formatPrice(avgTicketPen)}</span>
+              <div class="mt-3 pt-2.5 border-t border-neutral-100 flex flex-wrap gap-1.5">
+                <button type="button" onclick="goToAdminOrders('ALL', 'ALL')" class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-neutral-900 text-white hover:bg-neutral-700 transition">
+                  Todas (${nonCancelledOrders.length})
+                </button>
+                <button type="button" onclick="goToAdminOrders('Pendiente', 'ALL')" class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 hover:bg-amber-200 transition">
+                  Pendientes: ${formatPrice(pendingRevenuePen)}
+                </button>
+                <button type="button" onclick="goToAdminOrders('APPROVED_ALL', 'ALL')" class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-green-100 text-green-800 hover:bg-green-200 transition">
+                  Aprobadas (${approvedOrders.length})
+                </button>
+              </div>
             </div>
 
-            <div class="bg-white p-5 rounded-2xl border ${pendingOrdersCount > 0 ? "border-amber-300 bg-amber-50/20" : "border-neutral-200"} shadow-2xs">
-              <div class="flex items-center justify-between">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Pedidos de la Tienda</span>
-                ${pendingOrdersCount > 0
-                  ? `<button type="button" onclick="switchAdminTab('orders')" class="text-[10px] font-black bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full hover:bg-amber-200">${pendingOrdersCount} Pendientes →</button>`
-                  : `<span class="text-[10px] font-bold bg-neutral-100 text-neutral-600 px-2 py-0.5 rounded-full">Al día</span>`}
+            <div class="bg-white p-5 rounded-2xl border ${pendingOrdersCount > 0 ? "border-amber-300 bg-amber-50/20" : "border-neutral-200"} shadow-2xs hover:border-black transition flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between">
+                  <button type="button" onclick="goToAdminOrders('ALL', 'ALL')" class="text-[11px] font-bold uppercase tracking-wider text-neutral-500 hover:text-black">Pedidos de la Tienda →</button>
+                  ${pendingOrdersCount > 0
+                    ? `<button type="button" onclick="goToAdminOrders('Pendiente', 'ALL')" class="text-[10px] font-black bg-amber-100 text-amber-900 px-2.5 py-0.5 rounded-full hover:bg-amber-200">${pendingOrdersCount} Pendientes →</button>`
+                    : `<span class="text-[10px] font-bold bg-neutral-100 text-neutral-600 px-2 py-0.5 rounded-full">Al día</span>`}
+                </div>
+                <button type="button" onclick="goToAdminOrders('ALL', 'ALL')" class="text-left group block mt-1.5">
+                  <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 group-hover:underline">${state.adminOrders.length}</div>
+                </button>
+                <span class="text-[11px] text-neutral-500 mt-1 block">${approvedOrders.length} aprobados / en curso · ${pendingOrdersCount} por confirmar</span>
               </div>
-              <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1.5">${state.adminOrders.length}</div>
-              <span class="text-[11px] text-neutral-500 mt-1 block">${approvedOrders.length} aprobados / en curso · ${pendingOrdersCount} por confirmar</span>
+              <div class="mt-3 pt-2.5 border-t border-neutral-100 flex flex-wrap gap-1.5">
+                <button type="button" onclick="goToAdminOrders('Pendiente', 'ALL')" class="text-[10px] font-bold text-amber-900 underline">Revisar pendientes</button>
+                <span class="text-neutral-300">·</span>
+                <button type="button" onclick="goToAdminOrders('APPROVED_ALL', 'ALL')" class="text-[10px] font-bold text-green-800 underline">Ver aprobados</button>
+              </div>
             </div>
 
-            <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs">
+            <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs hover:border-black transition">
               <div class="flex items-center justify-between">
                 <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Cuentas Creadas</span>
-                <button type="button" onclick="switchAdminTab('customers')" class="text-[10px] font-bold text-black underline">Ver listado</button>
+                <button type="button" onclick="switchAdminTab('customers')" class="text-[10px] font-bold text-black underline">Ver listado →</button>
               </div>
               <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1.5">${totalUsersCount}</div>
               <span class="text-[11px] text-neutral-500 mt-1 block">${jeyClubMembersCount} suscritos a JeyClub · ${nonJeyMembersCount} cuenta estándar</span>
             </div>
 
-            <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs">
+            <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs hover:border-black transition">
               <div class="flex items-center justify-between">
                 <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Suscritos a JeyClub</span>
-                <span class="text-[10px] font-black bg-[#c5a059] text-black px-2 py-0.5 rounded-full">${jeyClubAdoptionPct}% afiliación</span>
+                <button type="button" onclick="state.adminCustomersFilter='JEYCLUB';switchAdminTab('customers')" class="text-[10px] font-black bg-[#c5a059] hover:bg-amber-400 text-black px-2.5 py-0.5 rounded-full transition">${jeyClubAdoptionPct}% afiliación →</button>
               </div>
               <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1.5">${jeyClubMembersCount} <span class="text-sm font-bold text-neutral-400">/ ${totalUsersCount}</span></div>
               <span class="text-[11px] text-neutral-500 mt-1 block">${totalCirculatingPts.toLocaleString("es-PE")} puntos emitidos en circulación</span>
             </div>
 
-            <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs">
+            <div class="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs hover:border-black transition">
               <div class="flex items-center justify-between">
                 <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Inventario y Catálogo</span>
-                <button type="button" onclick="switchAdminTab('catalog')" class="text-[10px] font-bold text-black underline">Gestionar</button>
+                <button type="button" onclick="switchAdminTab('catalog')" class="text-[10px] font-bold text-black underline">Gestionar →</button>
               </div>
               <div class="jeydixon-heavy text-2xl sm:text-3xl text-neutral-900 mt-1.5">${PRODUCTS.length} <span class="text-sm font-bold text-neutral-400">SKU</span></div>
               <span class="text-[11px] text-neutral-500 mt-1 block">${totalStockUnits} unidades disponibles · <strong class="${lowStockCount > 0 ? "text-amber-700" : "text-green-700"}">${lowStockCount} stock bajo</strong></span>
@@ -3670,6 +3818,95 @@ document.addEventListener("DOMContentLoaded", () => {
               <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Tipo de Cambio Oficial</span>
               <div class="jeydixon-heavy text-2xl sm:text-3xl text-[#c5a059] mt-1.5">1 USD = S/ ${state.exchangeRate.toFixed(2)}</div>
               <span class="text-[11px] text-neutral-300 mt-1 block">${state.pointsPerUsd} pts JeyClub por $1.00 USD · ${state.promotions.filter(p => p.active !== false).length} promos activas</span>
+            </div>
+          </div>
+
+          <!-- Rendimiento Mensual y Comparativa (%) vs Mes Pasado -->
+          <div class="bg-white rounded-3xl border border-neutral-200 p-6 sm:p-7 space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-100 pb-4">
+              <div>
+                <span class="text-[10px] font-black uppercase tracking-widest text-neutral-400">Inteligencia Financiera</span>
+                <h2 class="font-heading font-black text-xl text-neutral-900">Ventas por Mes y Comparativa vs Mes Pasado</h2>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <label class="text-[11px] font-bold text-neutral-500">Mes analizado:</label>
+                <select onchange="setAdminOverviewMonth(this.value)" class="px-3.5 py-2 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-black">
+                  ${allMonthKeys.map(k => `<option value="${k}" ${k === selectedOverviewMonth ? "selected" : ""}>${escapeHTML(formatMonthLabel(k))}</option>`).join("")}
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+              <!-- Tarjeta Comparativa del Mes Seleccionado -->
+              <div class="lg:col-span-5 p-5 rounded-2xl bg-neutral-50 border border-neutral-200 flex flex-col justify-between space-y-4">
+                <div class="space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-black uppercase tracking-wider text-neutral-700">${escapeHTML(currMonthStats.label)}</span>
+                    <span class="text-[11px] font-black px-2.5 py-1 rounded-full ${monthPctBadgeCls}">${escapeHTML(monthPctBadgeText)}</span>
+                  </div>
+                  <div class="jeydixon-heavy text-3xl text-neutral-900">${formatPrice(currMonthStats.totalRev)}</div>
+                  <p class="text-[11px] text-neutral-500">
+                    Mes anterior (${escapeHTML(prevMonthStats.label)}): <strong>${formatPrice(prevMonthStats.totalRev)}</strong> · Diferencia neta: <strong class="${monthRevDiff >= 0 ? "text-green-700" : "text-red-700"}">${monthRevDiff >= 0 ? "+" : "-"}${formatPrice(Math.abs(monthRevDiff))}</strong>
+                  </p>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5 text-xs">
+                  <button type="button" onclick="goToAdminOrders('APPROVED_ALL', '${selectedOverviewMonth}')" class="text-left p-3 rounded-xl bg-white border border-green-200 hover:border-green-500 transition">
+                    <span class="text-[10px] font-bold uppercase text-green-700 block">Aprobadas del mes</span>
+                    <strong class="text-sm font-black text-neutral-900">${formatPrice(currMonthStats.approvedRev)}</strong>
+                    <span class="text-[10px] text-neutral-500 block">${currMonthStats.approvedCount} pedido(s)</span>
+                  </button>
+                  <button type="button" onclick="goToAdminOrders('Pendiente', '${selectedOverviewMonth}')" class="text-left p-3 rounded-xl bg-white border border-amber-200 hover:border-amber-500 transition">
+                    <span class="text-[10px] font-bold uppercase text-amber-800 block">Pendientes del mes</span>
+                    <strong class="text-sm font-black text-neutral-900">${formatPrice(currMonthStats.pendingRev)}</strong>
+                    <span class="text-[10px] text-neutral-500 block">${currMonthStats.pendingCount} pedido(s)</span>
+                  </button>
+                </div>
+
+                <div class="flex flex-wrap gap-2 pt-1">
+                  <button type="button" onclick="goToAdminOrders('ALL', '${selectedOverviewMonth}')" class="btn-jeydixon-black py-2 px-4 text-[11px] font-black uppercase tracking-wider">
+                    Ver ventas de ${escapeHTML(currMonthStats.label)} →
+                  </button>
+                </div>
+              </div>
+
+              <!-- Gráfico Últimos 6 Meses -->
+              <div class="lg:col-span-7 p-5 rounded-2xl border border-neutral-200 flex flex-col justify-between">
+                <div class="flex items-center justify-between mb-3">
+                  <div>
+                    <span class="text-[10px] font-black uppercase tracking-widest text-neutral-400">Tendencia 6 Meses</span>
+                    <h3 class="font-heading font-bold text-sm text-neutral-900">Haz clic en un mes para ver su comparativa o sus pedidos</h3>
+                  </div>
+                </div>
+                <div class="space-y-2.5">
+                  ${last6MonthsStats.map(m => {
+                    const totalPct = m.totalRev > 0 ? Math.max(4, Math.round((m.totalRev / max6MonthRev) * 100)) : 0;
+                    const appPct = m.approvedRev > 0 ? Math.max(4, Math.round((m.approvedRev / max6MonthRev) * 100)) : 0;
+                    const isSel = m.key === selectedOverviewMonth;
+                    return `
+                      <div class="p-2.5 rounded-xl border ${isSel ? "border-black bg-neutral-50" : "border-transparent hover:bg-neutral-50"} transition">
+                        <div class="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
+                          <button type="button" onclick="setAdminOverviewMonth('${m.key}')" class="font-bold text-neutral-900 hover:underline text-left">
+                            ${escapeHTML(m.label)} ${isSel ? '<span class="text-[10px] bg-black text-white px-1.5 py-0.5 rounded ml-1">Seleccionado</span>' : ""}
+                          </button>
+                          <div class="flex items-center gap-2">
+                            <span class="font-bold text-neutral-900">${formatPrice(m.totalRev)} <span class="text-neutral-400 font-normal">(${m.ordersCount} ped.)</span></span>
+                            <button type="button" onclick="goToAdminOrders('ALL', '${m.key}')" class="text-[10px] font-bold text-black underline">Ver pedidos</button>
+                          </div>
+                        </div>
+                        <div class="w-full h-2.5 bg-neutral-100 rounded-full overflow-hidden relative">
+                          <div class="h-full bg-amber-400 rounded-full transition-all duration-500" style="width: ${totalPct}%"></div>
+                          <div class="h-full bg-emerald-600 rounded-full transition-all duration-500 absolute top-0 left-0" style="width: ${appPct}%"></div>
+                        </div>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+                <div class="flex flex-wrap items-center gap-4 text-[10px] font-semibold text-neutral-500 pt-3 border-t border-neutral-100 mt-3">
+                  <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-600"></span> Ventas aprobadas</span>
+                  <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Incluye pendientes por confirmar</span>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -3715,13 +3952,13 @@ document.addEventListener("DOMContentLoaded", () => {
                       ? "border-red-200 bg-red-50/40"
                       : "border-neutral-200 bg-neutral-50";
                   return `
-                    <div class="p-3 rounded-2xl border ${pillCls}">
+                    <button type="button" onclick="goToAdminOrders('${st}', 'ALL')" class="text-left p-3 rounded-2xl border ${pillCls} hover:border-black transition">
                       <span class="text-[10px] font-bold uppercase text-neutral-500 block">${st}</span>
                       <span class="font-heading font-black text-xl text-neutral-900">${count}</span>
                       <div class="mt-1.5 w-full h-1.5 bg-neutral-200 rounded-full overflow-hidden">
                         <div class="h-full ${st === "Pendiente" ? "bg-amber-500" : st === "Cancelado" ? "bg-red-500" : "bg-emerald-600"} rounded-full" style="width: ${count > 0 ? Math.max(12, pct) : 0}%"></div>
                       </div>
-                    </div>
+                    </button>
                   `;
                 }).join("")}
               </div>
@@ -3852,14 +4089,32 @@ document.addEventListener("DOMContentLoaded", () => {
                 <p class="text-xs text-neutral-500">Cada venta llega como <strong>Pendiente</strong>. Al hacer clic en <strong>Confirmar Pedido</strong> pasa a <strong>Aprobado</strong> y se acreditan los puntos JeyClub al cliente.</p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
+                <select onchange="setAdminOrdersMonth(this.value)" class="px-3 py-2 rounded-xl border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-black">
+                  <option value="ALL" ${state.adminOrdersMonth === "ALL" ? "selected" : ""}>Todos los meses</option>
+                  ${allMonthKeys.map(k => `<option value="${k}" ${state.adminOrdersMonth === k ? "selected" : ""}>${escapeHTML(formatMonthLabel(k))}</option>`).join("")}
+                </select>
                 <input id="adm-ord-search" type="search" value="${escapeHTML(state.adminOrdersQuery)}" oninput="setAdminOrdersQuery(this.value)" placeholder="Buscar pedido, cliente o SKU..." class="px-3.5 py-2 rounded-xl border border-neutral-300 text-xs focus:outline-none focus:border-black" />
                 <button type="button" onclick="exportAdminOrdersCSV()" class="btn-jeydixon-outline py-2 px-3.5 text-[11px] font-bold">Exportar CSV</button>
               </div>
             </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-neutral-50 p-3.5 rounded-2xl border border-neutral-200 text-xs">
+              <div>
+                <span class="text-[10px] font-bold uppercase text-neutral-400 block">Total Vista Actual</span>
+                <strong class="font-heading font-black text-base text-neutral-900">${formatPrice(filteredOrdersTotalPen)}</strong>
+              </div>
+              <div>
+                <span class="text-[10px] font-bold uppercase text-green-700 block">Aprobadas en Vista</span>
+                <strong class="font-heading font-black text-base text-green-800">${formatPrice(filteredOrdersApprovedPen)}</strong>
+              </div>
+              <div>
+                <span class="text-[10px] font-bold uppercase text-amber-800 block">Pendientes en Vista</span>
+                <strong class="font-heading font-black text-base text-amber-900">${formatPrice(filteredOrdersPendingPen)}</strong>
+              </div>
+            </div>
             <div class="flex flex-wrap gap-1.5">
-              ${["ALL", "Pendiente", "Aprobado", "En Preparación", "Enviado", "Entregado", "Cancelado"].map(st => `
+              ${["ALL", "APPROVED_ALL", "Pendiente", "Aprobado", "En Preparación", "Enviado", "Entregado", "Cancelado"].map(st => `
                 <button type="button" onclick="setAdminOrdersFilter('${st}')" class="px-3 py-1.5 rounded-full text-[11px] font-bold transition ${state.adminOrdersFilter === st ? "bg-black text-white" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"}">
-                  ${st === "ALL" ? `Todos (${state.adminOrders.length})` : `${st} (${statusCounts[st] || 0})`}
+                  ${st === "ALL" ? `Todos (${state.adminOrders.length})` : st === "APPROVED_ALL" ? `Aprobadas / En curso (${approvedOrders.length})` : `${st} (${statusCounts[st] || 0})`}
                 </button>
               `).join("")}
             </div>
