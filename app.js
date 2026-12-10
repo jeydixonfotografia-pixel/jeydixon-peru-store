@@ -214,6 +214,9 @@ document.addEventListener("DOMContentLoaded", () => {
       renderJeyClubPage();
       initIcons();
     }
+    if (!document.getElementById("admin-dashboard-root")) {
+      startUserRealtimeSync(user.id);
+    }
     if (document.getElementById("admin-dashboard-root")) {
       renderAdminDashboard();
       initIcons();
@@ -1801,6 +1804,8 @@ document.addEventListener("DOMContentLoaded", () => {
         state.orders = [];
         state.adminOrders = [];
         state.adminProfiles = [];
+        stopUserRealtimeSync();
+        stopAdminRealtimeSync();
         updateHeaderAuthUI();
         if (document.getElementById("account-page-container")) {
           renderAccountPage();
@@ -1852,6 +1857,122 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     await storeBootPromise;
+    startStorefrontRealtimeSync();
+  }
+
+  let storefrontRealtimeChannel = null;
+  let userRealtimeChannel = null;
+  let userPollTimer = null;
+
+  function stopUserRealtimeSync() {
+    if (userPollTimer) {
+      clearInterval(userPollTimer);
+      userPollTimer = null;
+    }
+    if (userRealtimeChannel && sb) {
+      try {
+        sb.removeChannel(userRealtimeChannel);
+      } catch (_) {}
+      userRealtimeChannel = null;
+    }
+  }
+
+  function startStorefrontRealtimeSync() {
+    if (!sb || typeof sb.channel !== "function" || storefrontRealtimeChannel) return;
+    if (document.getElementById("admin-dashboard-root")) return;
+
+    storefrontRealtimeChannel = sb
+      .channel("jeydixon-storefront-live-sync")
+      .on("postgres_changes", { event: "*", schema: "public", table: "store_settings" }, async () => {
+        await loadStoreSettings();
+        refreshVisibleCurrencyUI();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "store_products" }, async () => {
+        await loadStoreCatalog();
+        if (document.getElementById("product-grid")) {
+          renderProducts();
+          initIcons();
+        }
+        if (state.detailProductId && document.getElementById("product-detail-container")) {
+          initProductDetailPage();
+        }
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "store_promotions" }, async () => {
+        await loadStorePromotions();
+      })
+      .subscribe();
+  }
+
+  function startUserRealtimeSync(userId) {
+    if (!sb || !userId) return;
+    stopUserRealtimeSync();
+
+    async function refreshUserLiveState(toastMsg = "") {
+      if (!state.user || state.user.id !== userId) return;
+      const activeEl = document.activeElement;
+      const isTyping = activeEl && ["INPUT", "TEXTAREA", "SELECT"].includes(activeEl.tagName);
+
+      const { data: freshProf } = await sb
+        .from("profiles")
+        .select("*")
+        .eq("id", userId)
+        .maybeSingle();
+      if (freshProf) {
+        state.profile = freshProf;
+      }
+
+      const prevStatuses = {};
+      state.orders.forEach(o => { prevStatuses[o.id] = o.status; });
+      await loadUserOrders();
+
+      let statusChangedMsg = toastMsg;
+      if (!statusChangedMsg) {
+        for (const o of state.orders) {
+          if (prevStatuses[o.id] && prevStatuses[o.id] !== o.status) {
+            statusChangedMsg = `📦 Tu pedido ${o.order_number} ahora está: ${o.status}`;
+            break;
+          }
+        }
+      }
+
+      updateHeaderAuthUI();
+      if (!isTyping) {
+        if (document.getElementById("account-page-container")) {
+          renderAccountPage();
+          initIcons();
+        }
+        if (document.getElementById("jeyclub-member-box")) {
+          renderJeyClubPage();
+          initIcons();
+        }
+      }
+      if (statusChangedMsg) {
+        showToast(statusChangedMsg);
+      }
+    }
+
+    if (typeof sb.channel === "function") {
+      userRealtimeChannel = sb
+        .channel(`jeydixon-user-live-${userId}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `user_id=eq.${userId}` }, (payload) => {
+          const ordNum = payload.new?.order_number || "";
+          const newSt = payload.new?.status || "";
+          const msg = payload.eventType === "UPDATE" && ordNum && newSt
+            ? `📦 Tu pedido ${ordNum} ahora está: ${newSt}`
+            : "";
+          refreshUserLiveState(msg);
+        })
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: `id=eq.${userId}` }, () => {
+          refreshUserLiveState();
+        })
+        .subscribe();
+    }
+
+    userPollTimer = setInterval(() => {
+      if (document.visibilityState === "visible" && (document.getElementById("account-page-container") || document.getElementById("jeyclub-member-box"))) {
+        refreshUserLiveState();
+      }
+    }, 15000);
   }
 
   async function handleSignedInUser(user) {
@@ -1873,6 +1994,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (document.getElementById("jeyclub-member-box")) {
       renderJeyClubPage();
       initIcons();
+    }
+    if (!document.getElementById("admin-dashboard-root")) {
+      startUserRealtimeSync(user.id);
     }
 
     // 1. Perfil en public.profiles
@@ -2004,6 +2128,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (document.getElementById("jeyclub-member-box")) {
       renderJeyClubPage();
       initIcons();
+    }
+    if (!document.getElementById("admin-dashboard-root")) {
+      startUserRealtimeSync(user.id);
     }
     if (state.detailProductId) {
       renderProductReviewBox(state.detailProductId);
@@ -5229,6 +5356,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   window.logoutUser = async function() {
+    stopUserRealtimeSync();
     stopAdminRealtimeSync();
     if (sb) {
       await sb.auth.signOut();
